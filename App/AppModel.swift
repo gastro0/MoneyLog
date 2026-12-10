@@ -10,7 +10,7 @@ final class AppModel: ObservableObject {
   @Published var conflict: HistorySnapshot?
   @Published var ready = false
   let repository: LedgerRepository?
-  private let synchronizer = CloudHistorySync()
+  private lazy var synchronizer = CloudHistorySync()
   private let monitor = NWPathMonitor()
 
   init() {
