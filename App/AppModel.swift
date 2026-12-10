@@ -1,0 +1,99 @@
+import MoneyLogCore
+import Network
+import SwiftUI
+
+@MainActor
+final class AppModel: ObservableObject {
+  @Published var snapshot: HistorySnapshot?
+  @Published var error: String?
+  @Published var cloudStatus = "Данные сохраняются на iPhone"
+  @Published var conflict: HistorySnapshot?
+  @Published var ready = false
+  let repository: LedgerRepository?
+  private let synchronizer = CloudHistorySync()
+  private let monitor = NWPathMonitor()
+
+  init() {
+    do {
+      var folder = try FileManager.default.url(
+        for: .applicationSupportDirectory, in: .userDomainMask,
+        appropriateFor: nil, create: true)
+      #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
+          folder = FileManager.default.temporaryDirectory.appendingPathComponent("MoneyLogUITests")
+          if ProcessInfo.processInfo.arguments.contains("--reset-history"),
+            FileManager.default.fileExists(atPath: folder.path)
+          {
+            try FileManager.default.removeItem(at: folder)
+          }
+        }
+      #endif
+      let openedRepository = try LedgerRepository(
+        file: folder.appendingPathComponent("MoneyLog/history.sqlite"))
+      #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--seed-history"),
+          openedRepository.local == nil
+        {
+          let repository = openedRepository
+          try repository.create(currency: "RUB")
+          if let state = repository.local?.snapshot,
+            let category = state.ledger.categories["expense.1"]
+          {
+            let previousMonth = Day().adding(.month, -1)
+            for index in 1...40 {
+              try repository.save(
+                id: UUID().uuidString, expression: "250", category: category,
+                day: Day(previousMonth.year, previousMonth.month, 15),
+                note: "Покупка \(index)", generation: state.generation)
+            }
+          }
+        }
+      #endif
+      repository = openedRepository
+      snapshot = openedRepository.local?.snapshot
+    } catch {
+      repository = nil
+      self.error = error.localizedDescription
+    }
+    #if DEBUG
+      if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
+        ready = true
+        return
+      }
+    #endif
+    monitor.pathUpdateHandler = { [weak self] path in
+      if path.status == .satisfied { Task { @MainActor in await self?.sync() } }
+    }
+    monitor.start(queue: DispatchQueue(label: "MoneyLog.network"))
+    Task {
+      await sync()
+      ready = true
+    }
+  }
+
+  func perform(_ action: (LedgerRepository) throws -> Void) -> Bool {
+    guard let repository else { return false }
+    do {
+      try action(repository)
+      snapshot = repository.local?.snapshot
+      Task { await sync() }
+      return true
+    } catch {
+      self.error = error.localizedDescription
+      return false
+    }
+  }
+
+  func sync() async {
+    #if DEBUG
+      if ProcessInfo.processInfo.arguments.contains("--ui-testing") { return }
+    #endif
+    guard let repository else { return }
+    await synchronizer.sync(repository: repository) { [weak self] status, conflict in
+      self?.cloudStatus = status
+      self?.conflict = conflict
+      self?.snapshot = repository.local?.snapshot
+    }
+    snapshot = repository.local?.snapshot
+  }
+}

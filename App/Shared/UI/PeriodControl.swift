@@ -1,0 +1,41 @@
+import MoneyLogCore
+import SwiftUI
+
+struct PeriodControl: View {
+  @Binding var period: Period
+  var body: some View {
+    VStack {
+      HStack {
+        Button {
+          period = period.shifted(-1)
+        } label: {
+          Image(systemName: "chevron.left")
+        }
+        .accessibilityLabel("Предыдущий период")
+        Spacer()
+        Menu {
+          ForEach(PeriodUnit.allCases) { unit in
+            Button(unit.rawValue) { period.unit = unit }
+          }
+        } label: {
+          Text(period.title).font(.headline)
+        }
+        Spacer()
+        Button {
+          period = period.shifted(1)
+        } label: {
+          Image(systemName: "chevron.right")
+        }
+        .accessibilityLabel("Следующий период")
+      }
+      if period.unit == .custom {
+        DatePicker(
+          "С", selection: Binding(get: { period.anchor.date }, set: { period.anchor = Day($0) }),
+          displayedComponents: .date)
+        DatePicker(
+          "По", selection: Binding(get: { period.end.date }, set: { period.end = Day($0) }),
+          displayedComponents: .date)
+      }
+    }.padding()
+  }
+}

@@ -1,0 +1,47 @@
+name: MoneyLog
+options:
+  bundleIdPrefix: com.moneylog
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  MoneyLogCore:
+    path: Core
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  MoneyLog:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: MoneyLogCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.moneylog.MoneyLog
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: MoneyLog
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/MoneyLog.entitlements
+    entitlements:
+      path: App/MoneyLog.entitlements
+      properties:
+        aps-environment: development
+        com.apple.developer.icloud-container-identifiers: [iCloud.com.moneylog.MoneyLog]
+        com.apple.developer.icloud-services: [CloudKit]
+  MoneyLogUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: MoneyLog
+schemes:
+  MoneyLog:
+    build:
+      targets:
+        MoneyLog: all
+    test:
+      targets: [MoneyLogUITests]
