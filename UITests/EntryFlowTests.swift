@@ -35,12 +35,12 @@ final class EntryFlowTests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--reset-history"]
     app.launch()
-    let search = app.searchFields.firstMatch
+    let search = app.textFields["currency.search"]
     XCTAssertTrue(search.waitForExistence(timeout: 3))
     search.tap()
     search.typeText("RUB")
     app.buttons["currency.RUB"].tap()
-    app.buttons["Расход"].tap()
+    app.buttons["entry.add.expense"].tap()
     let amount = app.textFields["amount"]
     XCTAssertTrue(amount.waitForExistence(timeout: 3))
     amount.tap()
@@ -58,5 +58,115 @@ final class EntryFlowTests: XCTestCase {
     app.launch()
     XCTAssertTrue(app.buttons["total.expense"].waitForExistence(timeout: 3))
     XCTAssertTrue(app.buttons["total.expense"].label.contains("600"))
+  }
+
+  func testCurrencyChangeDisappearsAfterFirstTransaction() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history"]
+    app.launch()
+    app.buttons["currency.RUB"].tap()
+    app.tabBars.buttons["Настройки"].tap()
+    XCTAssertTrue(app.buttons["currency.change"].waitForExistence(timeout: 3))
+    app.buttons["currency.change"].tap()
+    let search = app.textFields["currency.search"]
+    search.tap()
+    search.typeText("EUR")
+    app.buttons["currency.EUR"].tap()
+    XCTAssertTrue(app.staticTexts["EUR"].firstMatch.waitForExistence(timeout: 3))
+    app.tabBars.buttons["Обзор"].tap()
+    app.buttons["entry.add.income"].tap()
+    let amount = app.textFields["amount"]
+    amount.tap()
+    amount.typeText("100")
+    app.buttons["category.income.0"].tap()
+    app.tabBars.buttons["Настройки"].tap()
+    XCTAssertFalse(app.buttons["currency.change"].exists)
+  }
+
+  func testAddingCategoriesFromEntryAndSettings() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history"]
+    app.launch()
+    app.buttons["currency.RUB"].tap()
+    app.buttons["entry.add.expense"].tap()
+    app.buttons["category.add"].tap()
+    let name = app.textFields["category.name"]
+    XCTAssertTrue(name.waitForExistence(timeout: 3))
+    name.tap()
+    name.typeText("Доставка")
+    app.buttons["category.save"].tap()
+    XCTAssertTrue(app.staticTexts["Доставка"].firstMatch.waitForExistence(timeout: 3))
+    app.buttons["Отмена"].tap()
+    app.tabBars.buttons["Настройки"].tap()
+    app.buttons["category.add.income"].tap()
+    let incomeName = app.textFields["category.name"]
+    XCTAssertTrue(incomeName.waitForExistence(timeout: 3))
+    incomeName.tap()
+    incomeName.typeText("Возврат")
+    app.buttons["category.save"].tap()
+    XCTAssertTrue(app.staticTexts["Возврат"].firstMatch.waitForExistence(timeout: 3))
+    app.tabBars.buttons["Обзор"].tap()
+    app.buttons["entry.add.income"].tap()
+    XCTAssertTrue(app.staticTexts["Возврат"].firstMatch.waitForExistence(timeout: 3))
+  }
+
+  func testCreatingCategoryAndExpenseTogether() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history"]
+    app.launch()
+    app.buttons["currency.RUB"].tap()
+    app.buttons["entry.add.expense"].tap()
+    let amount = app.textFields["amount"]
+    amount.tap()
+    amount.typeText("75")
+    app.buttons["category.add"].tap()
+    let name = app.textFields["category.name"]
+    XCTAssertTrue(name.waitForExistence(timeout: 3))
+    name.tap()
+    name.typeText("Книги")
+    app.buttons["category.record"].tap()
+    XCTAssertTrue(app.buttons["total.expense"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["total.expense"].label.contains("75"))
+  }
+
+  func testAddingIncomeCategoryFromEntryAndExpenseCategoryFromSettings() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history"]
+    app.launch()
+    app.buttons["currency.RUB"].tap()
+    app.buttons["entry.add.income"].tap()
+    app.buttons["category.add"].tap()
+    let incomeName = app.textFields["category.name"]
+    XCTAssertTrue(incomeName.waitForExistence(timeout: 3))
+    incomeName.tap()
+    incomeName.typeText("Подарки")
+    app.buttons["category.save"].tap()
+    XCTAssertTrue(app.staticTexts["Подарки"].firstMatch.waitForExistence(timeout: 3))
+    app.buttons["Отмена"].tap()
+    app.tabBars.buttons["Настройки"].tap()
+    app.buttons["category.add.expense"].tap()
+    let expenseName = app.textFields["category.name"]
+    XCTAssertTrue(expenseName.waitForExistence(timeout: 3))
+    expenseName.tap()
+    expenseName.typeText("Транспорт")
+    app.buttons["category.save"].tap()
+    XCTAssertTrue(app.staticTexts["Транспорт"].firstMatch.waitForExistence(timeout: 3))
+    app.tabBars.buttons["Обзор"].tap()
+    app.buttons["entry.add.expense"].tap()
+    XCTAssertTrue(app.staticTexts["Транспорт"].firstMatch.waitForExistence(timeout: 3))
+  }
+
+  func testOverviewRingSwitchesBetweenExpenseAndIncome() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history"]
+    app.launch()
+    app.buttons["currency.RUB"].tap()
+    XCTAssertTrue(app.staticTexts["Расходы по категориям"].waitForExistence(timeout: 3))
+    app.buttons["total.income"].tap()
+    XCTAssertTrue(app.staticTexts["Доходы по категориям"].exists)
+    app.buttons["Показать полосы"].tap()
+    XCTAssertTrue(app.buttons["Показать кольцо"].exists)
+    app.buttons["Показать кольцо"].tap()
+    XCTAssertTrue(app.staticTexts["Доходы по категориям"].exists)
   }
 }

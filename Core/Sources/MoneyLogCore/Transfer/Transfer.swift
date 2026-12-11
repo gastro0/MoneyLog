@@ -76,6 +76,10 @@ extension LedgerRepository {
         try persist(current)
         return remote
       }
+      if current.pendingCurrencyChange == true, !remote.ledger.entries.isEmpty {
+        // A currency choice made offline must not silently erase transactions from another device.
+        return nil
+      }
       // A restore made offline also supersedes histories first discovered on reconnect.
       if !remote.members.contains(current.snapshot.generation) {
         current.snapshot.retired.formUnion(remote.members)
@@ -97,6 +101,7 @@ extension LedgerRepository {
   public func acknowledgeSync(_ sent: HistorySnapshot) throws {
     guard var current = local, current.snapshot.generation == sent.generation else { return }
     current.pendingReplacement = false
+    current.pendingCurrencyChange = nil
     try persist(current)
   }
 }

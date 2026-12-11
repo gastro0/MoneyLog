@@ -1,6 +1,8 @@
 """Verify portable core boundaries and Xcode source membership without editing files."""
 from pathlib import Path
+import json
 import re
+import struct
 import sys
 
 root = Path(__file__).resolve().parent.parent
@@ -11,6 +13,31 @@ sources = {p.relative_to(root).as_posix() for folder in ("App", "UITests")
            for p in (root / folder).rglob("*.swift")}
 if sources != references:
     errors.append(f"Xcode sources differ. Missing {sources - references}. Stale {references - sources}.")
+
+icon_set = root / "App/Assets.xcassets/AppIcon.appiconset"
+try:
+    icon_manifest = json.loads((icon_set / "Contents.json").read_text(encoding="utf-8"))
+    icon_entry = next(image for image in icon_manifest["images"]
+                      if image.get("idiom") == "universal" and image.get("platform") == "ios")
+    icon_bytes = (icon_set / icon_entry["filename"]).read_bytes()
+    if icon_bytes[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" or \
+            struct.unpack(">II", icon_bytes[16:24]) != (1024, 1024):
+        errors.append("App icon must be a 1024×1024 PNG.")
+    project_template = (root / "project.yml").read_text(encoding="utf-8")
+    if 'ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon' not in project_template:
+        errors.append("App icon asset catalog is not configured in project.yml.")
+    for scale, size in ((2, 120), (3, 180)):
+        name = f"AppIcon60x60@{scale}x.png"
+        png = (root / "App/Resources" / name).read_bytes()
+        if png[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" or \
+                struct.unpack(">II", png[16:24]) != (size, size):
+            errors.append(f"{name} must be a {size}×{size} PNG.")
+        if f'path = "App/Resources/{name}"' not in project:
+            errors.append(f"{name} is missing from the Xcode project.")
+    if "<key>CFBundleIcons</key>" not in (root / "App/Info.plist").read_text(encoding="utf-8"):
+        errors.append("App icon is not declared in Info.plist.")
+except (OSError, KeyError, StopIteration, ValueError) as error:
+    errors.append(f"App icon asset is missing or invalid: {error}")
 
 for path in (root / "Core/Sources/MoneyLogCore").rglob("*.swift"):
     imports = re.findall(r"^import (\w+)", path.read_text(encoding="utf-8"), re.MULTILINE)

@@ -3,7 +3,7 @@ import Foundation
 
 public enum LedgerError: LocalizedError, Equatable {
   case invalidAmount, divisionByZero, incomplete, invalidFile, unknownCategory, changedHistory,
-    missingEntry
+    missingEntry, currencyLocked
 
   public var errorDescription: String? {
     switch self {
@@ -15,6 +15,7 @@ public enum LedgerError: LocalizedError, Equatable {
     case .unknownCategory: return "Проверьте название и параметры категории."
     case .changedHistory: return "История изменилась. Откройте её ещё раз."
     case .missingEntry: return "Этой операции больше нет в истории."
+    case .currencyLocked: return "После первой операции валюту истории изменить нельзя."
     }
   }
 }

@@ -23,4 +23,26 @@ final class LocalPathTests: XCTestCase {
     XCTAssertEqual(reopened.history(in: Period()).map(\.id), [id])
     XCTAssertEqual(Totals(reopened, period: Period()).expense, 340)
   }
+
+  @MainActor func testPendingCurrencyChangeStillProtectsRemoteEntriesAfterReopening() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let localFile = directory.appendingPathComponent("local.sqlite")
+    let remoteFile = directory.appendingPathComponent("remote.sqlite")
+    let local = try LedgerRepository(file: localFile)
+    try local.create(currency: "RUB")
+    try local.changeCurrency(to: "EUR", generation: try XCTUnwrap(local.local?.snapshot.generation))
+
+    let remote = try LedgerRepository(file: remoteFile)
+    try remote.create(currency: "RUB")
+    let remoteState = try XCTUnwrap(remote.local?.snapshot)
+    try remote.save(
+      id: UUID().uuidString, expression: "10",
+      category: try XCTUnwrap(remoteState.ledger.categories["expense.0"]), day: Day(), note: "",
+      generation: remoteState.generation)
+
+    let reopened = try LedgerRepository(file: localFile)
+    XCTAssertNil(try reopened.prepareSync(remote: remote.local?.snapshot))
+    XCTAssertEqual(reopened.local?.snapshot.ledger.currency, "EUR")
+  }
 }

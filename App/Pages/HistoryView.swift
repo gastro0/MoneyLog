@@ -1,5 +1,6 @@
 import MoneyLogCore
 import SwiftUI
+import struct MoneyLogCore.Category
 
 struct HistoryView: View {
   @EnvironmentObject var model: AppModel
