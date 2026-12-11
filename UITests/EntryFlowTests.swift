@@ -164,6 +164,9 @@ final class EntryFlowTests: XCTestCase {
     app.launch()
     app.buttons["currency.RUB"].tap()
     XCTAssertTrue(app.staticTexts["Расходы по категориям"].waitForExistence(timeout: 3))
+    let tabBar = app.tabBars.firstMatch
+    XCTAssertTrue(tabBar.exists)
+    XCTAssertLessThanOrEqual(app.buttons["entry.add.expense"].frame.maxY, tabBar.frame.minY + 2)
     XCTAssertEqual(app.buttons["entry.add.expense"].staticTexts.count, 0)
     XCTAssertEqual(app.buttons["entry.add.income"].staticTexts.count, 0)
     XCTAssertFalse(app.buttons["Следующий период"].isEnabled)
@@ -198,6 +201,21 @@ final class EntryFlowTests: XCTestCase {
     XCTAssertTrue(app.navigationBars["MoneyLog"].waitForExistence(timeout: 3))
   }
 
+  func testShortTabSwipeReturnsToCurrentPage() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history"]
+    app.launch()
+    app.tabBars.buttons["Настройки"].tap()
+    XCTAssertTrue(app.navigationBars["Настройки"].waitForExistence(timeout: 3))
+
+    swipe(app, from: 0.4, to: 0.57)
+
+    XCTAssertTrue(app.navigationBars["Настройки"].isHittable)
+    XCTAssertTrue(app.tabBars.buttons["Настройки"].isSelected)
+    swipe(app, from: 0.22, to: 0.82)
+    XCTAssertTrue(app.navigationBars["История"].waitForExistence(timeout: 3))
+  }
+
   func testHistoryDeleteRevealRequiresRightEdgeSwipe() {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history"]
@@ -207,6 +225,33 @@ final class EntryFlowTests: XCTestCase {
     swipe(app, from: 0.96, to: 0.45)
     XCTAssertTrue(app.buttons["Удалить"].firstMatch.waitForExistence(timeout: 3))
     XCTAssertTrue(app.navigationBars["История"].exists)
+  }
+
+  func testChartSwipeChangesMonthWithoutTogglingKindOrOpeningCategory() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history"]
+    app.launch()
+    let ring = app.buttons["dashboard.ring.toggle"]
+    XCTAssertTrue(ring.waitForExistence(timeout: 3))
+    ring.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+      .press(
+        forDuration: 0.05,
+        thenDragTo: ring.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)))
+    XCTAssertTrue(app.staticTexts["Расходы по категориям"].exists)
+    XCTAssertTrue(app.navigationBars["MoneyLog"].exists)
+    let previous = Calendar.current.date(byAdding: .month, value: -1, to: Date())!
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "ru_RU")
+    formatter.dateFormat = "LLLL yyyy"
+    XCTAssertTrue(app.buttons[formatter.string(from: previous).capitalized].exists)
+    let category = app.buttons["dashboard.category.expense.1"]
+    XCTAssertTrue(category.waitForExistence(timeout: 3))
+    category.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+      .press(
+        forDuration: 0.05,
+        thenDragTo: category.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)))
+    XCTAssertTrue(app.navigationBars["История"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["Все категории"].exists)
   }
 
   private func swipe(_ app: XCUIApplication, from start: CGFloat, to end: CGFloat) {

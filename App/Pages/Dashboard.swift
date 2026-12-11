@@ -10,9 +10,10 @@ struct Dashboard: View {
   @State private var kind = EntryKind.expense
   @State private var bars = false
   @State private var selectedAngle: Double?
+  @State private var suppressTapUntil = Date.distantPast
   let lastID: String?
   let openEntry: (EntryDraft) -> Void
-  let reportRingFrame: (CGRect) -> Void
+  let reportChartFrame: (CGRect) -> Void
 
   var body: some View {
     let totals = Totals(snapshot.ledger, period: period)
@@ -60,6 +61,24 @@ struct Dashboard: View {
           in: RoundedRectangle(cornerRadius: 28, style: .continuous)
         )
         .padding(.horizontal, 16)
+        .background {
+          GeometryReader { geometry in
+            Color.clear
+              .onAppear { reportChartFrame(geometry.frame(in: .global)) }
+              .onChange(of: geometry.frame(in: .global)) { _, frame in
+                reportChartFrame(frame)
+              }
+          }
+        }
+        .simultaneousGesture(
+          DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .onChanged { value in
+              if isHorizontal(value) { suppressTapUntil = Date().addingTimeInterval(0.3) }
+            }
+            .onEnded { value in
+              guard isHorizontal(value), abs(value.translation.width) > 75 else { return }
+              moveChartMonth(value.translation.width < 0 ? 1 : -1)
+            })
 
         if rows.isEmpty {
           Text(period.emptyMessage(for: kind))
@@ -70,7 +89,7 @@ struct Dashboard: View {
           VStack(spacing: 8) {
             ForEach(rows) { row in
               Button {
-                openCategory(row.id)
+                if Date() >= suppressTapUntil { openCategory(row.id) }
               } label: {
                 HStack(spacing: 12) {
                   Image(systemName: row.category.symbol)
@@ -102,6 +121,10 @@ struct Dashboard: View {
             }
           }
           .padding(.horizontal, 16)
+          .simultaneousGesture(
+            DragGesture(minimumDistance: 12).onChanged { value in
+              if isHorizontal(value) { suppressTapUntil = Date().addingTimeInterval(0.3) }
+            })
         }
         if let lastID, let entry = snapshot.ledger.entries[lastID], !entry.isDeleted {
           Button("Изменить последнюю запись") {
@@ -126,9 +149,6 @@ struct Dashboard: View {
     .onChange(of: kind) { _, _ in selectedAngle = nil }
     .onChange(of: period) { _, _ in selectedAngle = nil }
     .onChange(of: snapshot) { _, _ in selectedAngle = nil }
-    .onChange(of: bars) { _, showingBars in
-      if showingBars { reportRingFrame(.zero) }
-    }
     .safeAreaInset(edge: .bottom) {
       HStack {
         ForEach(EntryKind.allCases) { type in
@@ -201,13 +221,6 @@ struct Dashboard: View {
     }
     .frame(width: 244, height: 244)
     .frame(maxWidth: .infinity)
-    .background {
-      GeometryReader { geometry in
-        Color.clear
-          .onAppear { reportRingFrame(geometry.frame(in: .global)) }
-          .onChange(of: geometry.frame(in: .global)) { _, frame in reportRingFrame(frame) }
-      }
-    }
   }
 
   private func selectedSlice(in slices: [RingSlice]) -> RingSlice? {
@@ -221,8 +234,22 @@ struct Dashboard: View {
   }
 
   private func switchKind() {
+    guard Date() >= suppressTapUntil else { return }
     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
       kind = kind == .expense ? .income : .expense
+    }
+  }
+
+  private func isHorizontal(_ value: DragGesture.Value) -> Bool {
+    abs(value.translation.width) > abs(value.translation.height) * 1.5
+  }
+
+  private func moveChartMonth(_ step: Int) {
+    let month = Period(.month, anchor: period.anchor)
+    if step > 0 && !month.canAdvance(through: snapshot.ledger.latestNavigableDay()) { return }
+    let next = month.shifted(step)
+    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
+      period = next
     }
   }
 }
