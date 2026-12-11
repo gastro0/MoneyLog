@@ -11,29 +11,37 @@ struct RootView: View {
   @State private var search = ""
   @State private var draft: EntryDraft?
   @State private var lastID: String?
+  @State private var ringFrame: CGRect = .zero
   var body: some View {
     Group {
       if let snapshot = model.snapshot {
-        TabView(selection: $tab) {
-          NavigationStack {
-            Dashboard(
-              snapshot: snapshot, period: $homePeriod,
-              openCategory: { category in
-                historyPeriod = homePeriod
-                filter = category
-                scrollID = nil
-                tab = 1
-              }, lastID: lastID, openEntry: { draft = $0 })
-          }.tabItem { Label("Обзор", systemImage: "dollarsign.circle.fill") }.tag(0)
-          NavigationStack {
-            HistoryView(
-              snapshot: snapshot, period: $historyPeriod, filter: $filter, scrollID: $scrollID,
-              openEntry: { draft = $0 })
-          }.tabItem { Label("История", systemImage: "list.bullet") }.tag(1)
-          NavigationStack { SettingsView(snapshot: snapshot) }
-            .tabItem { Label("Настройки", systemImage: "gearshape") }.tag(2)
+        GeometryReader { geometry in
+          TabView(selection: $tab) {
+            NavigationStack {
+              Dashboard(
+                snapshot: snapshot, period: $homePeriod,
+                openCategory: { category in
+                  historyPeriod = homePeriod
+                  filter = category
+                  scrollID = nil
+                  tab = 1
+                }, lastID: lastID, openEntry: { draft = $0 },
+                reportRingFrame: { ringFrame = $0 })
+            }.tabItem { Label("Обзор", systemImage: "dollarsign.circle.fill") }.tag(0)
+            NavigationStack {
+              HistoryView(
+                snapshot: snapshot, period: $historyPeriod, filter: $filter, scrollID: $scrollID,
+                openEntry: { draft = $0 })
+            }.tabItem { Label("История", systemImage: "list.bullet") }.tag(1)
+            NavigationStack { SettingsView(snapshot: snapshot) }
+              .tabItem { Label("Настройки", systemImage: "gearshape") }.tag(2)
+          }
+          .sheet(item: $draft) { EntryEditor(draft: $0) { lastID = $0 } }
+          .simultaneousGesture(
+            DragGesture(minimumDistance: 45, coordinateSpace: .global).onEnded { value in
+              swipeTabs(value, width: geometry.size.width)
+            })
         }
-        .sheet(item: $draft) { EntryEditor(draft: $0) { lastID = $0 } }
       } else if model.repository == nil {
         ContentUnavailableView(
           "Не удалось открыть историю", systemImage: "exclamationmark.triangle",
@@ -44,6 +52,18 @@ struct RootView: View {
         }
       }
     }
+  }
+
+  private func swipeTabs(_ value: DragGesture.Value, width: CGFloat) {
+    let horizontal = value.translation.width
+    guard abs(horizontal) > 85,
+      abs(horizontal) > abs(value.translation.height) * 1.5
+    else { return }
+    if tab == 0 && ringFrame.contains(value.startLocation) { return }
+    if tab == 1 && value.startLocation.x >= width - 56 { return }
+    let next = tab + (horizontal < 0 ? 1 : -1)
+    guard (0...2).contains(next) else { return }
+    tab = next
   }
 }
 

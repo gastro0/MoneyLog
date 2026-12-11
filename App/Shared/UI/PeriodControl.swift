@@ -3,6 +3,7 @@ import SwiftUI
 
 struct PeriodControl: View {
   @Binding var period: Period
+  let latestDay: Day
   var body: some View {
     VStack {
       HStack {
@@ -27,15 +28,20 @@ struct PeriodControl: View {
           Image(systemName: "chevron.right")
         }
         .accessibilityLabel("Следующий период")
+        .disabled(!period.canAdvance(through: latestDay))
       }
       if period.unit == .custom {
         DatePicker(
           "С", selection: Binding(get: { period.anchor.date }, set: { period.anchor = Day($0) }),
+          in: ...latestDay.date,
           displayedComponents: .date)
         DatePicker(
           "По", selection: Binding(get: { period.end.date }, set: { period.end = Day($0) }),
+          in: ...latestDay.date,
           displayedComponents: .date)
       }
-    }.padding()
+    }
+    .padding()
+    .onChange(of: latestDay) { _, value in period = period.clamped(through: value) }
   }
 }

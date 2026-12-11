@@ -185,6 +185,35 @@ final class AcceptanceTests: XCTestCase {
     XCTAssertFalse(Period(.day, anchor: Day(2026, 12, 9)).contains(Day(2026, 12, 15)))
   }
 
+  @MainActor func testFutureNavigationStopsAtLastRecordedMonth() async throws {
+    let repository = try store()
+    let state = try XCTUnwrap(repository.local?.snapshot)
+    let today = Day(2026, 12, 11)
+    let march = Day(2027, 3, 5)
+    var month = Period(.month, anchor: today)
+    XCTAssertFalse(month.canAdvance(through: state.ledger.latestNavigableDay(today: today)))
+    let category = try XCTUnwrap(state.ledger.categories["income.0"])
+    let id = UUID().uuidString
+    try repository.save(
+      id: id, expression: "100", category: category, day: march, note: "",
+      generation: state.generation)
+    let latest = try XCTUnwrap(repository.local?.snapshot).ledger.latestNavigableDay(today: today)
+    XCTAssertEqual(latest, march)
+    for expected in [1, 2, 3] {
+      XCTAssertTrue(month.canAdvance(through: latest))
+      month = month.shifted(1)
+      XCTAssertEqual(month.anchor.month, expected)
+    }
+    XCTAssertFalse(month.canAdvance(through: latest))
+    XCTAssertTrue(Period(.year, anchor: today).canAdvance(through: latest))
+    XCTAssertFalse(Period(.year, anchor: Day(2027, 1, 1)).canAdvance(through: latest))
+    try repository.setDeleted(true, id: id, generation: state.generation)
+    let afterDeletion = try XCTUnwrap(repository.local?.snapshot).ledger.latestNavigableDay(
+      today: today)
+    XCTAssertEqual(afterDeletion, today)
+    XCTAssertEqual(month.clamped(through: afterDeletion).anchor, today)
+  }
+
   @MainActor func testRingSlicesKeepLargestCategoriesAndFullTotal() async throws {
     let repository = try store()
     let state = try XCTUnwrap(repository.local?.snapshot)

@@ -11,34 +11,19 @@ struct ActionButton: View {
 
   var body: some View {
     Button(action: action) {
-      VStack(spacing: 4) {
-        Image(systemName: kind == .expense ? "minus" : "plus")
-          .font(.system(size: 17, weight: .bold))
-          .frame(width: 34, height: 34)
-          .background(.white.opacity(0.2), in: Circle())
-        Text(kind.singular)
-          .font(.headline)
-        Text(kind == .expense ? "Записать трату" : "Добавить деньги")
-          .font(.caption2.weight(.medium))
-          .lineLimit(1)
-          .minimumScaleFactor(0.8)
-          .opacity(0.9)
-      }
-      .foregroundStyle(.white)
-      .frame(maxWidth: .infinity, minHeight: 76)
-      .padding(.horizontal, 12)
-      .padding(.vertical, 12)
-      .background(
-        LinearGradient(
-          colors: [color, color.opacity(0.85)],
-          startPoint: .topLeading, endPoint: .bottomTrailing),
-        in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-      )
-      .overlay {
-        RoundedRectangle(cornerRadius: 22, style: .continuous)
-          .strokeBorder(.white.opacity(0.24), lineWidth: 1)
-      }
-      .shadow(color: color.opacity(0.23), radius: 12, y: 6)
+      Image(systemName: kind == .expense ? "minus" : "plus")
+        .font(.system(size: 25, weight: .semibold, design: .rounded))
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity)
+        .frame(height: 68)
+        .background(
+          LinearGradient(
+            colors: [color, color.opacity(0.82)],
+            startPoint: .topLeading, endPoint: .bottomTrailing),
+          in: Capsule()
+        )
+        .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 1))
+        .shadow(color: color.opacity(0.22), radius: 10, y: 5)
     }
     .buttonStyle(AddActionButtonStyle())
     .accessibilityLabel(kind == .expense ? "Добавить расход" : "Добавить доход")

@@ -12,6 +12,7 @@ struct Dashboard: View {
   @State private var selectedAngle: Double?
   let lastID: String?
   let openEntry: (EntryDraft) -> Void
+  let reportRingFrame: (CGRect) -> Void
 
   var body: some View {
     let totals = Totals(snapshot.ledger, period: period)
@@ -21,17 +22,17 @@ struct Dashboard: View {
 
     ScrollView {
       VStack(spacing: 18) {
-        PeriodControl(period: $period)
-        HStack(spacing: 12) {
-          total(.expense, totals.expense)
-          total(.income, totals.income)
-        }
-        .padding(.horizontal, 16)
-
+        PeriodControl(period: $period, latestDay: snapshot.ledger.latestNavigableDay())
         VStack(alignment: .leading, spacing: 16) {
           HStack {
-            Text("\(kind.plural) по категориям")
-              .font(.headline)
+            if bars {
+              Button("\(kind.plural) по категориям") { switchKind() }
+                .font(.headline)
+                .accessibilityIdentifier("dashboard.bars.toggle")
+            } else {
+              Text("\(kind.plural) по категориям")
+                .font(.headline)
+            }
             Spacer()
             Image(systemName: bars ? "chart.bar.xaxis" : "chart.donut.fill")
               .foregroundStyle(Color(hex: "019563"))
@@ -125,6 +126,9 @@ struct Dashboard: View {
     .onChange(of: kind) { _, _ in selectedAngle = nil }
     .onChange(of: period) { _, _ in selectedAngle = nil }
     .onChange(of: snapshot) { _, _ in selectedAngle = nil }
+    .onChange(of: bars) { _, showingBars in
+      if showingBars { reportRingFrame(.zero) }
+    }
     .safeAreaInset(edge: .bottom) {
       HStack {
         ForEach(EntryKind.allCases) { type in
@@ -162,34 +166,48 @@ struct Dashboard: View {
         .sensoryFeedback(.selection, trigger: selected?.id)
         .accessibilityIdentifier("dashboard.ring")
       }
-      VStack(spacing: 5) {
-        Text(selected?.name ?? kind.plural)
-          .font(.caption.weight(.semibold))
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-          .minimumScaleFactor(0.8)
-        Text(Money.text(selected?.amount ?? total, currency: snapshot.ledger.currency))
-          .font(.title2.weight(.bold))
-          .monospacedDigit()
-          .lineLimit(1)
-          .minimumScaleFactor(0.65)
-          .contentTransition(.numericText())
-        if let selected {
-          Text(selected.fraction.formatted(.percent.precision(.fractionLength(0))))
-            .font(.caption.weight(.bold))
+      Button(action: switchKind) {
+        VStack(spacing: 5) {
+          Text(kind.plural)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+          Text(Money.text(selected?.amount ?? total, currency: snapshot.ledger.currency))
+            .font(.title2.weight(.bold))
+            .foregroundStyle(.primary)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
+            .contentTransition(.numericText())
+          if let selected {
+            Text(
+              "\(selected.name) · \(selected.fraction.formatted(.percent.precision(.fractionLength(0))))"
+            )
+            .font(.caption2.weight(.medium))
             .foregroundStyle(Color(hex: selected.color))
-        } else if !slices.isEmpty {
-          Text("Коснитесь сектора")
-            .font(.caption2)
-            .foregroundStyle(.tertiary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+          }
+          Image(systemName: "arrow.left.arrow.right")
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(Color(hex: "019563"))
         }
+        .frame(width: 145, height: 145)
+        .contentShape(Circle())
       }
-      .frame(width: 145)
-      .allowsHitTesting(false)
-      .accessibilityIdentifier("dashboard.ring.selection")
+      .buttonStyle(.plain)
+      .accessibilityLabel("Показать \(kind == .expense ? "доходы" : "расходы")")
+      .accessibilityValue(Money.text(selected?.amount ?? total, currency: snapshot.ledger.currency))
+      .accessibilityIdentifier("dashboard.ring.toggle")
     }
     .frame(width: 244, height: 244)
     .frame(maxWidth: .infinity)
+    .background {
+      GeometryReader { geometry in
+        Color.clear
+          .onAppear { reportRingFrame(geometry.frame(in: .global)) }
+          .onChange(of: geometry.frame(in: .global)) { _, frame in reportRingFrame(frame) }
+      }
+    }
   }
 
   private func selectedSlice(in slices: [RingSlice]) -> RingSlice? {
@@ -202,32 +220,9 @@ struct Dashboard: View {
     return nil
   }
 
-  private func total(_ type: EntryKind, _ amount: Decimal) -> some View {
-    Button {
-      kind = type
-    } label: {
-      VStack(alignment: .leading, spacing: 8) {
-        HStack {
-          Text(type.plural)
-            .font(.subheadline)
-          Spacer()
-          Image(systemName: type == .expense ? "arrow.up.right" : "arrow.down.left")
-            .font(.caption.weight(.bold))
-        }
-        Text(Money.text(amount, currency: snapshot.ledger.currency))
-          .font(.title3.weight(.bold))
-          .monospacedDigit()
-          .minimumScaleFactor(0.6)
-          .lineLimit(1)
-      }
-      .foregroundStyle(kind == type ? Color.white : Color.primary)
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(16)
-      .background(
-        kind == type ? Color(hex: "019563") : Color(uiColor: .secondarySystemGroupedBackground),
-        in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+  private func switchKind() {
+    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+      kind = kind == .expense ? .income : .expense
     }
-    .buttonStyle(.plain)
-    .accessibilityIdentifier("total.\(type.rawValue)")
   }
 }
