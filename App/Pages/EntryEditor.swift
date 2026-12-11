@@ -1,5 +1,6 @@
 import MoneyLogCore
 import SwiftUI
+import struct MoneyLogCore.Category
 
 struct EntryEditor: View {
   @EnvironmentObject var model: AppModel
@@ -15,7 +16,9 @@ struct EntryEditor: View {
   @State private var completed = false
   @State private var validation: String?
   @FocusState private var focused: Bool
-  private let categories: [Category]
+  private var categories: [Category] {
+    (model.snapshot ?? draft.snapshot).ledger.ranked(draft.kind)
+  }
   init(draft: EntryDraft, saved: @escaping (String) -> Void = { _ in }) {
     self.draft = draft
     self.saved = saved
@@ -24,7 +27,6 @@ struct EntryEditor: View {
     _date = State(initialValue: draft.date)
     _note = State(initialValue: draft.existing?.note ?? "")
     _showDate = State(initialValue: draft.askDate)
-    categories = draft.snapshot.ledger.ranked(draft.kind)
   }
   var body: some View {
     NavigationStack {
@@ -72,6 +74,7 @@ struct EntryEditor: View {
               Label("Своя категория", systemImage: "plus.circle").font(.caption).frame(
                 minHeight: 76)
             }
+            .accessibilityIdentifier("category.add")
           }.padding()
         }.scrollDismissesKeyboard(.never)
       }
@@ -101,8 +104,15 @@ struct EntryEditor: View {
         }.presentationDetents([.medium, .large])
       }
       .sheet(isPresented: $showCategory) {
-        CategoryEditor(kind: draft.kind, amountTitle: amountTitle) { category in
-          save(category, creating: true)
+        CategoryEditor(
+          kind: draft.kind,
+          recordTitle: recordTitle,
+          record: recordTitle == nil ? nil : { save($0, creating: true) }
+        ) { category in
+          let generation = model.snapshot?.generation ?? draft.snapshot.generation
+          if model.perform({ try $0.saveCategory(category, generation: generation) }) {
+            showCategory = false
+          }
         }
       }
       .confirmationDialog(
@@ -118,11 +128,12 @@ struct EntryEditor: View {
       }
     }
   }
-  var amountTitle: String {
-    (try? Money.amount(expression, currency: draft.snapshot.ledger.currency))
-      .map { "Создать и записать " + Money.text($0, currency: draft.snapshot.ledger.currency) }
-      ?? "Создать и записать"
+  private var recordTitle: String? {
+    guard let amount = try? Money.amount(expression, currency: draft.snapshot.ledger.currency)
+    else { return nil }
+    return "Создать и записать " + Money.text(amount, currency: draft.snapshot.ledger.currency)
   }
+
   func save(_ category: Category, creating: Bool = false) {
     guard !completed else { return }
     do { _ = try Money.amount(expression, currency: draft.snapshot.ledger.currency) } catch {

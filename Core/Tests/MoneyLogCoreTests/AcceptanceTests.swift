@@ -105,6 +105,77 @@ final class AcceptanceTests: XCTestCase {
     XCTAssertEqual(saved?.ledger.entries.count, 1)
   }
 
+  @MainActor func testCurrencyCanChangeBeforeFirstEntryAndSyncToAnotherDevice() async throws {
+    let first = try store()
+    let second = try store()
+    let original = try XCTUnwrap(first.local?.snapshot)
+    try first.changeCurrency(to: "EUR", generation: original.generation)
+    let changed = try XCTUnwrap(first.local?.snapshot)
+    XCTAssertEqual(changed.ledger.currency, "EUR")
+    XCTAssertTrue(changed.retired.contains(original.generation))
+    let uploaded = try XCTUnwrap(first.prepareSync(remote: second.local?.snapshot))
+    try first.acknowledgeSync(uploaded)
+    _ = try second.prepareSync(remote: uploaded)
+    XCTAssertEqual(second.local?.snapshot.ledger.currency, "EUR")
+    XCTAssertTrue(second.local?.snapshot.ledger.entries.isEmpty == true)
+  }
+
+  @MainActor func testCurrencyIsLockedAfterFirstEntryEvenWhenDeleted() async throws {
+    let repository = try store()
+    let original = try XCTUnwrap(repository.local?.snapshot)
+    let category = try XCTUnwrap(original.ledger.categories["expense.0"])
+    let id = UUID().uuidString
+    try repository.save(
+      id: id, expression: "10", category: category, day: Day(), note: "",
+      generation: original.generation)
+    XCTAssertThrowsError(
+      try repository.changeCurrency(to: "EUR", generation: original.generation)
+    ) {
+      XCTAssertEqual($0 as? LedgerError, .currencyLocked)
+    }
+    try repository.setDeleted(true, id: id, generation: original.generation)
+    XCTAssertThrowsError(
+      try repository.changeCurrency(to: "EUR", generation: original.generation)
+    ) {
+      XCTAssertEqual($0 as? LedgerError, .currencyLocked)
+    }
+    XCTAssertEqual(repository.local?.snapshot.ledger.currency, "RUB")
+  }
+
+  @MainActor func testOfflineCurrencyChangeDoesNotEraseRemotePurchase() async throws {
+    let local = try store()
+    let remote = try store()
+    try purchase(remote)
+    let original = try XCTUnwrap(local.local?.snapshot)
+    try local.changeCurrency(to: "EUR", generation: original.generation)
+    let changed = local.local
+    XCTAssertNil(try local.prepareSync(remote: remote.local?.snapshot))
+    XCTAssertEqual(local.local, changed)
+    XCTAssertEqual(remote.local?.snapshot.ledger.entries.count, 1)
+  }
+
+  @MainActor func testStandaloneCategoriesForExpenseAndIncomeCanReceiveEntries() async throws {
+    let repository = try store()
+    let generation = try XCTUnwrap(repository.local?.snapshot.generation)
+    let expense = Category(kind: .expense, name: "Доставка", symbol: "basket.fill", color: "019563")
+    let income = Category(
+      kind: .income, name: "Возврат", symbol: "creditcard.fill", color: "019563")
+    try repository.saveCategory(expense, generation: generation)
+    try repository.saveCategory(income, generation: generation)
+    XCTAssertEqual(repository.local?.snapshot.ledger.entries.count, 0)
+    XCTAssertEqual(repository.local?.snapshot.ledger.categories[expense.id]?.name, "Доставка")
+    XCTAssertEqual(repository.local?.snapshot.ledger.categories[income.id]?.name, "Возврат")
+    try repository.save(
+      id: UUID().uuidString, expression: "120", category: expense, day: Day(), note: "",
+      generation: generation)
+    try repository.save(
+      id: UUID().uuidString, expression: "80", category: income, day: Day(), note: "",
+      generation: generation)
+    let ledger = try XCTUnwrap(repository.local?.snapshot.ledger)
+    XCTAssertEqual(Totals(ledger, period: Period(.all)).expense, 120)
+    XCTAssertEqual(Totals(ledger, period: Period(.all)).income, 80)
+  }
+
   func testInclusivePeriodsAndFutureDates() {
     let month = Period(.month, anchor: Day(2026, 12, 9))
     XCTAssertTrue(month.contains(Day(2026, 12, 1)))
@@ -112,6 +183,29 @@ final class AcceptanceTests: XCTestCase {
     XCTAssertTrue(month.contains(Day(2026, 12, 15)))
     XCTAssertFalse(month.contains(Day(2026, 11, 30)))
     XCTAssertFalse(Period(.day, anchor: Day(2026, 12, 9)).contains(Day(2026, 12, 15)))
+  }
+
+  @MainActor func testRingSlicesKeepLargestCategoriesAndFullTotal() async throws {
+    let repository = try store()
+    let state = try XCTUnwrap(repository.local?.snapshot)
+    let empty = Totals(state.ledger, period: Period(.all))
+    XCTAssertTrue(empty.ringSlices(.expense).isEmpty)
+    for index in 0..<7 {
+      let category = try XCTUnwrap(state.ledger.categories["expense.\(index)"])
+      try repository.save(
+        id: UUID().uuidString, expression: String((index + 1) * 10),
+        category: category, day: Day(), note: "", generation: state.generation)
+    }
+    let ledger = try XCTUnwrap(repository.local?.snapshot.ledger)
+    let totals = Totals(ledger, period: Period(.all))
+    let slices = totals.ringSlices(.expense)
+    XCTAssertEqual(slices.count, 6)
+    XCTAssertEqual(slices.first?.categoryID, "expense.6")
+    XCTAssertEqual(slices.last?.name, "Остальное")
+    XCTAssertNil(slices.last?.categoryID)
+    XCTAssertEqual(slices.last?.amount, 30)
+    XCTAssertEqual(slices.reduce(0) { $0 + $1.amount }, totals.expense)
+    XCTAssertTrue(totals.ringSlices(.income).isEmpty)
   }
 
   @MainActor func testFrequencyUsesThirtyDaysAndEditUpdatesBothPeriods() async throws {

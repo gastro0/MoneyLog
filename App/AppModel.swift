@@ -10,7 +10,13 @@ final class AppModel: ObservableObject {
   @Published var conflict: HistorySnapshot?
   @Published var ready = false
   let repository: LedgerRepository?
-  private let synchronizer = CloudHistorySync()
+  private lazy var synchronizer: CloudHistorySync? = { () -> CloudHistorySync? in
+    #if DEBUG && !ENABLE_CLOUDKIT_IN_DEBUG
+      return nil
+    #else
+      return CloudHistorySync()
+    #endif
+  }()
   private let monitor = NWPathMonitor()
 
   init() {
@@ -89,6 +95,10 @@ final class AppModel: ObservableObject {
       if ProcessInfo.processInfo.arguments.contains("--ui-testing") { return }
     #endif
     guard let repository else { return }
+    guard let synchronizer else {
+      cloudStatus = "Данные на iPhone. Для iCloud нужна сборка с CloudKit."
+      return
+    }
     await synchronizer.sync(repository: repository) { [weak self] status, conflict in
       self?.cloudStatus = status
       self?.conflict = conflict

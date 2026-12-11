@@ -1,5 +1,8 @@
 .build/
 DerivedData/
+.bsp/
+xtool/
 xcuserdata/
 *.xcuserstate
 .DS_Store
+TestResults/

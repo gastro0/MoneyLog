@@ -92,7 +92,7 @@ public struct Entry: Identifiable, Codable, Hashable, Sendable {
 }
 
 public struct Ledger: Codable, Equatable, Sendable {
-  public let currency: String
+  public internal(set) var currency: String
   public internal(set) var categories: [String: Category]
   public internal(set) var entries: [String: Entry]
 
@@ -148,6 +148,15 @@ public struct CategoryTotal: Identifiable, Equatable {
   public var id: String { category.id }
 }
 
+public struct RingSlice: Identifiable, Equatable {
+  public let id: String
+  public let name: String
+  public let amount: Decimal
+  public let fraction: Decimal
+  public let color: String
+  public let categoryID: String?
+}
+
 public struct Totals {
   public let expense: Decimal
   public let income: Decimal
@@ -178,5 +187,26 @@ public struct Totals {
 
   public func categories(_ kind: EntryKind) -> [CategoryTotal] {
     rows.filter { $0.category.kind == kind }
+  }
+
+  public func ringSlices(_ kind: EntryKind, maximum: Int = 6) -> [RingSlice] {
+    let ranked = categories(kind)
+    let limit = max(2, maximum)
+    let visible = ranked.count > limit ? Array(ranked.prefix(limit - 1)) : ranked
+    var slices = visible.map {
+      RingSlice(
+        id: $0.id, name: $0.category.name, amount: $0.amount, fraction: $0.fraction,
+        color: $0.category.color, categoryID: $0.id)
+    }
+    if ranked.count > limit {
+      let remaining = ranked.dropFirst(limit - 1)
+      slices.append(
+        RingSlice(
+          id: "__other__", name: "Остальное",
+          amount: remaining.reduce(0) { $0 + $1.amount },
+          fraction: remaining.reduce(0) { $0 + $1.fraction },
+          color: "A7B3AC", categoryID: nil))
+    }
+    return slices
   }
 }

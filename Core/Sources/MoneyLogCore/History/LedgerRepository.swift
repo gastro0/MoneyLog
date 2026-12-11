@@ -26,11 +26,17 @@ public struct HistorySnapshot: Codable, Equatable, Sendable {
 public struct LocalHistory: Codable, Equatable, Sendable {
   public var snapshot: HistorySnapshot
   var pendingReplacement: Bool
+  /// Older saved histories have no value for this optional field.
+  var pendingCurrencyChange: Bool?
   let version: Int
 
-  init(_ snapshot: HistorySnapshot, pendingReplacement: Bool = false) {
+  init(
+    _ snapshot: HistorySnapshot, pendingReplacement: Bool = false,
+    pendingCurrencyChange: Bool = false
+  ) {
     self.snapshot = snapshot
     self.pendingReplacement = pendingReplacement
+    self.pendingCurrencyChange = pendingCurrencyChange ? true : nil
     version = 1
   }
 }
@@ -66,6 +72,22 @@ public final class LedgerRepository {
   public func create(currency: String) throws {
     guard local == nil else { throw LedgerError.changedHistory }
     try persist(LocalHistory(HistorySnapshot(try Ledger(currency: currency))))
+  }
+
+  public func changeCurrency(to currency: String, generation: UUID) throws {
+    guard let current = local, current.snapshot.generation == generation else {
+      throw LedgerError.changedHistory
+    }
+    guard current.snapshot.ledger.entries.isEmpty else { throw LedgerError.currencyLocked }
+    guard Money.currencyCodes.contains(currency) else { throw LedgerError.invalidFile }
+    guard current.snapshot.ledger.currency != currency else { return }
+    var ledger = current.snapshot.ledger
+    ledger.currency = currency
+    let retired = current.snapshot.members.union(current.snapshot.retired)
+    try persist(
+      LocalHistory(
+        HistorySnapshot(ledger, retiring: retired), pendingReplacement: true,
+        pendingCurrencyChange: true))
   }
 
   private func change(_ generation: UUID, _ action: (inout Ledger) throws -> Void) throws {

@@ -3,108 +3,231 @@ import MoneyLogCore
 import SwiftUI
 
 struct Dashboard: View {
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let snapshot: HistorySnapshot
   @Binding var period: Period
   let openCategory: (String) -> Void
   @State private var kind = EntryKind.expense
   @State private var bars = false
+  @State private var selectedAngle: Double?
   let lastID: String?
   let openEntry: (EntryDraft) -> Void
+
   var body: some View {
     let totals = Totals(snapshot.ledger, period: period)
     let rows = totals.categories(kind)
+    let slices = totals.ringSlices(kind)
+    let selected = selectedSlice(in: slices)
+
     ScrollView {
-      PeriodControl(period: $period)
-      if bars {
-        HStack {
+      VStack(spacing: 18) {
+        PeriodControl(period: $period)
+        HStack(spacing: 12) {
           total(.expense, totals.expense)
           total(.income, totals.income)
-        }.padding()
-        Picker("Тип операций", selection: $kind) {
-          ForEach(EntryKind.allCases) { Text($0.plural).tag($0) }
-        }.pickerStyle(.segmented).padding(.horizontal)
-        Chart(rows) { row in
-          BarMark(
-            x: .value("Сумма", NSDecimalNumber(decimal: row.amount).doubleValue),
-            y: .value("Категория", row.category.name)
-          )
-          .foregroundStyle(Color(hex: row.category.color))
-        }.frame(height: max(80, CGFloat(rows.count) * 44)).padding()
-      } else {
-        ZStack {
-          if rows.isEmpty {
-            Circle().stroke(Color.secondary.opacity(0.15), lineWidth: 24).padding(18)
-          } else {
+        }
+        .padding(.horizontal, 16)
+
+        VStack(alignment: .leading, spacing: 16) {
+          HStack {
+            Text("\(kind.plural) по категориям")
+              .font(.headline)
+            Spacer()
+            Image(systemName: bars ? "chart.bar.xaxis" : "chart.donut.fill")
+              .foregroundStyle(Color(hex: "019563"))
+          }
+          if bars {
             Chart(rows) { row in
-              SectorMark(
-                angle: .value("Доля", NSDecimalNumber(decimal: row.fraction).doubleValue),
-                innerRadius: .ratio(0.82), angularInset: 2
+              BarMark(
+                x: .value("Сумма", NSDecimalNumber(decimal: row.amount).doubleValue),
+                y: .value("Категория", row.category.name)
               )
               .foregroundStyle(Color(hex: row.category.color))
-            }.padding(6).accessibilityHidden(true)
-          }
-          VStack(spacing: 20) {
-            total(.expense, totals.expense)
-            total(.income, totals.income)
-          }.padding(45)
-        }.frame(height: 310).padding()
-      }
-      if rows.isEmpty { Text(period.emptyMessage(for: kind)).foregroundStyle(.secondary).padding() }
-      ForEach(rows) { row in
-        Button {
-          openCategory(row.id)
-        } label: {
-          HStack {
-            Image(systemName: row.category.symbol).foregroundStyle(Color(hex: row.category.color))
-              .frame(width: 32)
-            Text(row.category.name)
-            Spacer()
-            VStack(alignment: .trailing) {
-              Text(Money.text(row.amount, currency: snapshot.ledger.currency))
-              Text(
-                NSDecimalNumber(decimal: row.fraction * 100).doubleValue.formatted(
-                  .number.precision(.fractionLength(0))) + "%"
-              )
-              .font(.caption).foregroundStyle(.secondary)
             }
-          }.padding()
-        }.buttonStyle(.plain)
+            .frame(height: max(100, CGFloat(rows.count) * 44))
+            .accessibilityIdentifier("dashboard.bars")
+          } else {
+            ring(
+              slices: slices, selected: selected,
+              total: kind == .expense ? totals.expense : totals.income)
+          }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .background(
+          Color(uiColor: .secondarySystemGroupedBackground),
+          in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+        )
+        .padding(.horizontal, 16)
+
+        if rows.isEmpty {
+          Text(period.emptyMessage(for: kind))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
+        } else {
+          VStack(spacing: 8) {
+            ForEach(rows) { row in
+              Button {
+                openCategory(row.id)
+              } label: {
+                HStack(spacing: 12) {
+                  Image(systemName: row.category.symbol)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(Color(hex: row.category.color))
+                    .frame(width: 42, height: 42)
+                    .background(
+                      Color(hex: row.category.color).opacity(0.12),
+                      in: RoundedRectangle(cornerRadius: 14))
+                  Text(row.category.name)
+                    .foregroundStyle(.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                  VStack(alignment: .trailing, spacing: 2) {
+                    Text(Money.text(row.amount, currency: snapshot.ledger.currency))
+                      .font(.subheadline.weight(.semibold))
+                      .foregroundStyle(.primary)
+                    Text(row.fraction.formatted(.percent.precision(.fractionLength(0))))
+                      .font(.caption)
+                      .foregroundStyle(.secondary)
+                  }
+                }
+                .padding(12)
+                .background(
+                  Color(uiColor: .secondarySystemGroupedBackground),
+                  in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+              }
+              .buttonStyle(.plain)
+              .accessibilityIdentifier("dashboard.category.\(row.id)")
+            }
+          }
+          .padding(.horizontal, 16)
+        }
+        if let lastID, let entry = snapshot.ledger.entries[lastID], !entry.isDeleted {
+          Button("Изменить последнюю запись") {
+            openEntry(EntryDraft(snapshot: snapshot, entry: entry))
+          }
+          .padding()
+        }
       }
-      if let lastID, let entry = snapshot.ledger.entries[lastID], !entry.isDeleted {
-        Button("Изменить последнюю запись") {
-          openEntry(EntryDraft(snapshot: snapshot, entry: entry))
-        }.padding()
-      }
+      .padding(.bottom, 12)
     }
     .background(Color(uiColor: .systemGroupedBackground))
     .navigationTitle("MoneyLog")
     .toolbar {
       Button {
         bars.toggle()
+        selectedAngle = nil
       } label: {
         Image(systemName: bars ? "chart.donut" : "chart.bar.xaxis")
       }
       .accessibilityLabel(bars ? "Показать кольцо" : "Показать полосы")
     }
+    .onChange(of: kind) { _, _ in selectedAngle = nil }
+    .onChange(of: period) { _, _ in selectedAngle = nil }
+    .onChange(of: snapshot) { _, _ in selectedAngle = nil }
     .safeAreaInset(edge: .bottom) {
       HStack {
         ForEach(EntryKind.allCases) { type in
-          ActionButton(title: type.singular, symbol: type == .expense ? "minus" : "plus") {
+          ActionButton(kind: type) {
             openEntry(EntryDraft(snapshot: snapshot, kind: type, period: period))
           }
         }
       }.padding()
     }
   }
-  func total(_ type: EntryKind, _ amount: Decimal) -> some View {
+
+  private func ring(slices: [RingSlice], selected: RingSlice?, total: Decimal) -> some View {
+    ZStack {
+      if slices.isEmpty {
+        Circle()
+          .stroke(Color(hex: "019563").opacity(0.13), lineWidth: 32)
+          .padding(14)
+      } else {
+        Chart(slices) { slice in
+          SectorMark(
+            angle: .value("Сумма", NSDecimalNumber(decimal: slice.amount).doubleValue),
+            innerRadius: .ratio(0.72),
+            outerRadius: .ratio(selected?.id == slice.id ? 1 : 0.96),
+            angularInset: 3
+          )
+          .cornerRadius(7)
+          .foregroundStyle(Color(hex: slice.color))
+        }
+        .chartLegend(.hidden)
+        .chartAngleSelection(value: $selectedAngle)
+        .animation(
+          reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82),
+          value: selected?.id
+        )
+        .sensoryFeedback(.selection, trigger: selected?.id)
+        .accessibilityIdentifier("dashboard.ring")
+      }
+      VStack(spacing: 5) {
+        Text(selected?.name ?? kind.plural)
+          .font(.caption.weight(.semibold))
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+          .minimumScaleFactor(0.8)
+        Text(Money.text(selected?.amount ?? total, currency: snapshot.ledger.currency))
+          .font(.title2.weight(.bold))
+          .monospacedDigit()
+          .lineLimit(1)
+          .minimumScaleFactor(0.65)
+          .contentTransition(.numericText())
+        if let selected {
+          Text(selected.fraction.formatted(.percent.precision(.fractionLength(0))))
+            .font(.caption.weight(.bold))
+            .foregroundStyle(Color(hex: selected.color))
+        } else if !slices.isEmpty {
+          Text("Коснитесь сектора")
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+        }
+      }
+      .frame(width: 145)
+      .allowsHitTesting(false)
+      .accessibilityIdentifier("dashboard.ring.selection")
+    }
+    .frame(width: 244, height: 244)
+    .frame(maxWidth: .infinity)
+  }
+
+  private func selectedSlice(in slices: [RingSlice]) -> RingSlice? {
+    guard let selectedAngle else { return nil }
+    var upperBound = 0.0
+    for slice in slices {
+      upperBound += NSDecimalNumber(decimal: slice.amount).doubleValue
+      if selectedAngle <= upperBound { return slice }
+    }
+    return nil
+  }
+
+  private func total(_ type: EntryKind, _ amount: Decimal) -> some View {
     Button {
-      if !bars { kind = type }
+      kind = type
     } label: {
-      VStack(spacing: 3) {
-        Text(type.plural).font(.subheadline).foregroundStyle(.secondary)
+      VStack(alignment: .leading, spacing: 8) {
+        HStack {
+          Text(type.plural)
+            .font(.subheadline)
+          Spacer()
+          Image(systemName: type == .expense ? "arrow.up.right" : "arrow.down.left")
+            .font(.caption.weight(.bold))
+        }
         Text(Money.text(amount, currency: snapshot.ledger.currency))
-          .font(.title2.weight(.semibold)).monospacedDigit().minimumScaleFactor(0.5).lineLimit(1)
-      }.frame(maxWidth: .infinity)
-    }.buttonStyle(.plain).accessibilityIdentifier("total.\(type.rawValue)")
+          .font(.title3.weight(.bold))
+          .monospacedDigit()
+          .minimumScaleFactor(0.6)
+          .lineLimit(1)
+      }
+      .foregroundStyle(kind == type ? Color.white : Color.primary)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(16)
+      .background(
+        kind == type ? Color(hex: "019563") : Color(uiColor: .secondarySystemGroupedBackground),
+        in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("total.\(type.rawValue)")
   }
 }

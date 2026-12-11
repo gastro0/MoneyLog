@@ -1,6 +1,7 @@
 import MoneyLogCore
 import SwiftUI
 import UniformTypeIdentifiers
+import struct MoneyLogCore.Category
 
 struct BackupDocument: FileDocument {
   static var readableContentTypes: [UTType] { [.json] }
@@ -16,6 +17,18 @@ struct BackupDocument: FileDocument {
   }
 }
 
+private enum CategoryEditorRoute: Identifiable {
+  case add(EntryKind)
+  case edit(Category)
+
+  var id: String {
+    switch self {
+    case .add(let kind): return "add.\(kind.rawValue)"
+    case .edit(let category): return "edit.\(category.id)"
+    }
+  }
+}
+
 struct SettingsView: View {
   @EnvironmentObject var model: AppModel
   let snapshot: HistorySnapshot
@@ -25,7 +38,9 @@ struct SettingsView: View {
   @State private var document: BackupDocument?
   @State private var pendingBackup: Backup?
   @State private var confirming = false
-  @State private var editing: Category?
+  @State private var categoryEditor: CategoryEditorRoute?
+  @State private var changingCurrency = false
+  @State private var currencySearch = ""
   @State private var chosenCloud = true
   @State private var exportOther = true
   @State private var resolving = false
@@ -38,6 +53,13 @@ struct SettingsView: View {
       }
       Section("История") {
         LabeledContent("Валюта", value: snapshot.ledger.currency)
+        if snapshot.ledger.entries.isEmpty {
+          Button("Сменить валюту") {
+            currencySearch = ""
+            changingCurrency = true
+          }
+          .accessibilityIdentifier("currency.change")
+        }
         Text(model.cloudStatus).font(.footnote)
         Button("Синхронизировать") { Task { await model.sync() } }
         Button("Сохранить копию в файл") { export(Backup(snapshot.ledger)) }
@@ -62,13 +84,25 @@ struct SettingsView: View {
         }
       }
       Section("Категории") {
+        Button {
+          categoryEditor = .add(.expense)
+        } label: {
+          Label("Добавить категорию расхода", systemImage: "minus.circle.fill")
+        }
+        .accessibilityIdentifier("category.add.expense")
+        Button {
+          categoryEditor = .add(.income)
+        } label: {
+          Label("Добавить категорию дохода", systemImage: "plus.circle.fill")
+        }
+        .accessibilityIdentifier("category.add.income")
         ForEach(
           snapshot.ledger.categories.values.sorted {
             ($0.kind.rawValue, $0.order, $0.id) < ($1.kind.rawValue, $1.order, $1.id)
           }
         ) { category in
           Button {
-            editing = category
+            categoryEditor = .edit(category)
           } label: {
             Label(category.name, systemImage: category.symbol).foregroundStyle(
               Color(hex: category.color))
@@ -76,10 +110,30 @@ struct SettingsView: View {
         }
       }
     }.navigationTitle("Настройки")
-      .sheet(item: $editing) { category in
-        CategoryEditor(kind: category.kind, existing: category) { changed in
-          if model.perform({ try $0.saveCategory(changed, generation: snapshot.generation) }) {
-            editing = nil
+      .sheet(item: $categoryEditor) { route in
+        switch route {
+        case .add(let kind):
+          CategoryEditor(kind: kind) { changed in
+            let generation = model.snapshot?.generation ?? snapshot.generation
+            if model.perform({ try $0.saveCategory(changed, generation: generation) }) {
+              categoryEditor = nil
+            }
+          }
+        case .edit(let category):
+          CategoryEditor(kind: category.kind, existing: category) { changed in
+            let generation = model.snapshot?.generation ?? snapshot.generation
+            if model.perform({ try $0.saveCategory(changed, generation: generation) }) {
+              categoryEditor = nil
+            }
+          }
+        }
+      }
+      .sheet(isPresented: $changingCurrency) {
+        CurrencySelectionView(search: $currencySearch, cancel: { changingCurrency = false }) {
+          code in
+          let generation = model.snapshot?.generation ?? snapshot.generation
+          if model.perform({ try $0.changeCurrency(to: code, generation: generation) }) {
+            changingCurrency = false
           }
         }
       }
