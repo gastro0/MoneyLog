@@ -113,6 +113,19 @@ public struct Period: Equatable, Sendable {
     return Period(unit, anchor: (bounds?.lowerBound ?? anchor).adding(component, count))
   }
 
+  public func canAdvance(through latestDay: Day) -> Bool {
+    guard let nextStart = shifted(1).bounds?.lowerBound else { return false }
+    return nextStart <= latestDay && shifted(1) != self
+  }
+
+  public func clamped(through latestDay: Day) -> Period {
+    if unit == .custom {
+      return Period(.custom, anchor: min(anchor, latestDay), end: min(end, latestDay))
+    }
+    guard anchor > latestDay else { return self }
+    return Period(unit, anchor: latestDay)
+  }
+
   public var title: String {
     switch unit {
     case .all: return unit.rawValue

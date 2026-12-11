@@ -1,8 +1,10 @@
 import MoneyLogCore
 import SwiftUI
+import UIKit
 
 struct RootView: View {
   @EnvironmentObject var model: AppModel
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var tab = 0
   @State private var homePeriod = Period()
   @State private var historyPeriod = Period()
@@ -11,29 +13,59 @@ struct RootView: View {
   @State private var search = ""
   @State private var draft: EntryDraft?
   @State private var lastID: String?
+  @State private var chartFrame: CGRect = .zero
+  @State private var pageDrag: CGFloat = 0
   var body: some View {
     Group {
       if let snapshot = model.snapshot {
-        TabView(selection: $tab) {
-          NavigationStack {
-            Dashboard(
-              snapshot: snapshot, period: $homePeriod,
-              openCategory: { category in
-                historyPeriod = homePeriod
-                filter = category
-                scrollID = nil
-                tab = 1
-              }, lastID: lastID, openEntry: { draft = $0 })
-          }.tabItem { Label("Обзор", systemImage: "dollarsign.circle.fill") }.tag(0)
-          NavigationStack {
-            HistoryView(
-              snapshot: snapshot, period: $historyPeriod, filter: $filter, scrollID: $scrollID,
-              openEntry: { draft = $0 })
-          }.tabItem { Label("История", systemImage: "list.bullet") }.tag(1)
-          NavigationStack { SettingsView(snapshot: snapshot) }
-            .tabItem { Label("Настройки", systemImage: "gearshape") }.tag(2)
+        GeometryReader { geometry in
+          let pageHeight = max(0, geometry.size.height - 49)
+          VStack(spacing: 0) {
+            HStack(spacing: 0) {
+              NavigationStack {
+                Dashboard(
+                  snapshot: snapshot, period: $homePeriod,
+                  openCategory: { category in
+                    historyPeriod = homePeriod
+                    filter = category
+                    scrollID = nil
+                    switchTab(to: 1)
+                  }, lastID: lastID, openEntry: { draft = $0 },
+                  reportChartFrame: { chartFrame = $0 })
+              }
+              .frame(width: geometry.size.width, height: pageHeight)
+              .accessibilityHidden(tab != 0)
+              NavigationStack {
+                HistoryView(
+                  snapshot: snapshot, period: $historyPeriod, filter: $filter, scrollID: $scrollID,
+                  openEntry: { draft = $0 })
+              }
+              .frame(width: geometry.size.width, height: pageHeight)
+              .accessibilityHidden(tab != 1)
+              NavigationStack { SettingsView(snapshot: snapshot) }
+                .frame(width: geometry.size.width, height: pageHeight)
+                .accessibilityHidden(tab != 2)
+            }
+            .frame(width: geometry.size.width * 3, alignment: .leading)
+            .offset(x: -CGFloat(tab) * geometry.size.width + pageDrag)
+            .frame(width: geometry.size.width, height: pageHeight, alignment: .leading)
+            .clipped()
+            .simultaneousGesture(
+              DragGesture(minimumDistance: 12, coordinateSpace: .global)
+                .onChanged { value in
+                  if canSwipeTabs(value, width: geometry.size.width) {
+                    pageDrag = value.translation.width
+                  }
+                }
+                .onEnded { value in
+                  endTabSwipe(value, width: geometry.size.width)
+                })
+            SystemTabBar(selection: tab, select: { switchTab(to: $0) })
+              .frame(height: 49)
+              .background(Color(uiColor: .systemBackground).ignoresSafeArea(edges: .bottom))
+          }
+          .sheet(item: $draft) { EntryEditor(draft: $0) { lastID = $0 } }
         }
-        .sheet(item: $draft) { EntryEditor(draft: $0) { lastID = $0 } }
       } else if model.repository == nil {
         ContentUnavailableView(
           "Не удалось открыть историю", systemImage: "exclamationmark.triangle",
@@ -44,6 +76,62 @@ struct RootView: View {
         }
       }
     }
+  }
+
+  private func canSwipeTabs(_ value: DragGesture.Value, width: CGFloat) -> Bool {
+    let horizontal = value.translation.width
+    guard abs(horizontal) > abs(value.translation.height) * 1.5 else { return false }
+    if tab == 0 && chartFrame.contains(value.startLocation) { return false }
+    if tab == 1 && value.startLocation.x >= width - 56 { return false }
+    if (tab == 0 && horizontal > 0) || (tab == 2 && horizontal < 0) { return false }
+    return true
+  }
+
+  private func endTabSwipe(_ value: DragGesture.Value, width: CGFloat) {
+    let destination =
+      canSwipeTabs(value, width: width) && abs(value.translation.width) > width * 0.22
+      ? tab + (value.translation.width < 0 ? 1 : -1) : tab
+    withAnimation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.88)) {
+      tab = destination
+      pageDrag = 0
+    }
+  }
+
+  private func switchTab(to index: Int) {
+    guard tab != index else { return }
+    withAnimation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.88)) {
+      tab = index
+    }
+  }
+}
+
+private struct SystemTabBar: UIViewRepresentable {
+  let selection: Int
+  let select: (Int) -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator(select: select) }
+
+  func makeUIView(context: Context) -> UITabBar {
+    let bar = UITabBar()
+    bar.delegate = context.coordinator
+    bar.items = [
+      UITabBarItem(title: "Обзор", image: UIImage(systemName: "dollarsign.circle.fill"), tag: 0),
+      UITabBarItem(title: "История", image: UIImage(systemName: "list.bullet"), tag: 1),
+      UITabBarItem(title: "Настройки", image: UIImage(systemName: "gearshape"), tag: 2),
+    ]
+    bar.selectedItem = bar.items?.first
+    return bar
+  }
+
+  func updateUIView(_ bar: UITabBar, context: Context) {
+    context.coordinator.select = select
+    bar.selectedItem = bar.items?.first { $0.tag == selection }
+  }
+
+  final class Coordinator: NSObject, UITabBarDelegate {
+    var select: (Int) -> Void
+    init(select: @escaping (Int) -> Void) { self.select = select }
+    func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) { select(item.tag) }
   }
 }
 

@@ -126,6 +126,10 @@ public struct Ledger: Codable, Equatable, Sendable {
     }
   }
 
+  public func latestNavigableDay(today: Day = Day()) -> Day {
+    max(today, entries.values.filter { !$0.isDeleted }.map(\.day).max() ?? today)
+  }
+
   public func ranked(_ kind: EntryKind, today: Day = Day()) -> [Category] {
     let window = today.adding(.day, -29)...today
     var counts = [String: Int]()
