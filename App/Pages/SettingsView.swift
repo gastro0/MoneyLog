@@ -52,7 +52,9 @@ struct SettingsView: View {
         }
       }
       Section("История") {
-        LabeledContent("Валюта", value: snapshot.ledger.currency)
+        LabeledContent("Валюта") {
+          Text(snapshot.ledger.currency).accessibilityIdentifier("settings.currency")
+        }
         if snapshot.ledger.entries.isEmpty {
           Button("Сменить валюту") {
             currencySearch = ""

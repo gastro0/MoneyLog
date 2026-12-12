@@ -6,6 +6,7 @@ final class EntryFlowTests: XCTestCase {
     app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history"]
     app.launch()
     app.tabBars.buttons["История"].tap()
+    XCTAssertEqual(app.buttons.matching(identifier: "Предыдущий период").count, 1)
     app.buttons["Предыдущий период"].tap()
     let history = app.scrollViews.firstMatch
     history.swipeUp()
@@ -73,7 +74,8 @@ final class EntryFlowTests: XCTestCase {
     search.tap()
     search.typeText("EUR")
     app.buttons["currency.EUR"].tap()
-    XCTAssertTrue(app.staticTexts["EUR"].firstMatch.waitForExistence(timeout: 3))
+    XCTAssertTrue(app.staticTexts["settings.currency"].waitForExistence(timeout: 3))
+    XCTAssertEqual(app.staticTexts["settings.currency"].label, "EUR")
     app.tabBars.buttons["Обзор"].tap()
     app.buttons["entry.add.income"].tap()
     let amount = app.textFields["amount"]
@@ -105,7 +107,7 @@ final class EntryFlowTests: XCTestCase {
     incomeName.tap()
     incomeName.typeText("Возврат")
     app.buttons["category.save"].tap()
-    XCTAssertTrue(app.staticTexts["Возврат"].firstMatch.waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["Возврат"].firstMatch.waitForExistence(timeout: 3))
     app.tabBars.buttons["Обзор"].tap()
     app.buttons["entry.add.income"].tap()
     XCTAssertTrue(app.staticTexts["Возврат"].firstMatch.waitForExistence(timeout: 3))
@@ -152,7 +154,7 @@ final class EntryFlowTests: XCTestCase {
     expenseName.tap()
     expenseName.typeText("Транспорт")
     app.buttons["category.save"].tap()
-    XCTAssertTrue(app.staticTexts["Транспорт"].firstMatch.waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["Транспорт"].firstMatch.waitForExistence(timeout: 3))
     app.tabBars.buttons["Обзор"].tap()
     app.buttons["entry.add.expense"].tap()
     XCTAssertTrue(app.staticTexts["Транспорт"].firstMatch.waitForExistence(timeout: 3))
@@ -233,10 +235,11 @@ final class EntryFlowTests: XCTestCase {
     app.launch()
     let ring = app.buttons["dashboard.ring.toggle"]
     XCTAssertTrue(ring.waitForExistence(timeout: 3))
-    ring.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+    let chartTitle = app.staticTexts["Расходы по категориям"]
+    chartTitle.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
       .press(
         forDuration: 0.05,
-        thenDragTo: ring.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)))
+        thenDragTo: chartTitle.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)))
     XCTAssertTrue(app.staticTexts["Расходы по категориям"].exists)
     XCTAssertTrue(app.navigationBars["MoneyLog"].exists)
     let previous = Calendar.current.date(byAdding: .month, value: -1, to: Date())!

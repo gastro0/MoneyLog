@@ -31,18 +31,22 @@ struct RootView: View {
                     scrollID = nil
                     switchTab(to: 1)
                   }, lastID: lastID, openEntry: { draft = $0 },
-                  reportChartFrame: { chartFrame = $0 })
+                  reportChartFrame: { chartFrame = $0 }
+                )
+                .accessibilityHidden(tab != 0)
               }
               .frame(width: geometry.size.width, height: pageHeight)
               .accessibilityHidden(tab != 0)
               NavigationStack {
                 HistoryView(
                   snapshot: snapshot, period: $historyPeriod, filter: $filter, scrollID: $scrollID,
-                  openEntry: { draft = $0 })
+                  openEntry: { draft = $0 }
+                )
+                .accessibilityHidden(tab != 1)
               }
               .frame(width: geometry.size.width, height: pageHeight)
               .accessibilityHidden(tab != 1)
-              NavigationStack { SettingsView(snapshot: snapshot) }
+              NavigationStack { SettingsView(snapshot: snapshot).accessibilityHidden(tab != 2) }
                 .frame(width: geometry.size.width, height: pageHeight)
                 .accessibilityHidden(tab != 2)
             }
