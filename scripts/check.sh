@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 
 swift format lint --strict --recursive App Core/Sources Core/Tests UITests Core/Package.swift
 python3 scripts/check_structure.py
+python3 scripts/check_ios_test_command.py
 swift test --package-path Core "$@"
 swift build --configuration release --package-path Core "$@"
 

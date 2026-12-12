@@ -10,4 +10,4 @@ xcodebuild -project MoneyLog.xcodeproj -scheme MoneyLog \
   -destination-timeout 120 \
   -parallel-testing-enabled NO \
   -resultBundlePath "TestResults/UI-$(date +%Y%m%d-%H%M%S).xcresult" \
-  CODE_SIGNING_ALLOWED=NO test
+  ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO test
