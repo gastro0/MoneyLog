@@ -159,7 +159,7 @@ struct CurrencySelectionView: View {
       VStack(alignment: .leading, spacing: 8) {
         HStack(alignment: .top) {
           Text("Выберите валюту")
-            .font(.system(size: 34, weight: .bold, design: .rounded))
+            .font(AppTypography.size(34, relativeTo: .largeTitle))
             .foregroundStyle(.white)
             .accessibilityAddTraits(.isHeader)
           Spacer(minLength: 8)
@@ -175,7 +175,7 @@ struct CurrencySelectionView: View {
           }
         }
         Text("Все операции будут проходить в ней")
-          .font(.subheadline)
+          .font(AppTypography.font(.subheadline))
           .foregroundStyle(.white)
       }
       .padding(.horizontal, 24)
@@ -186,7 +186,7 @@ struct CurrencySelectionView: View {
         LazyVStack(alignment: .leading, spacing: 0) {
           if search.isEmpty {
             Text("Быстрый выбор")
-              .font(.caption.weight(.semibold))
+              .font(AppTypography.font(.caption))
               .foregroundStyle(.white)
               .padding(.bottom, 12)
 
@@ -199,7 +199,7 @@ struct CurrencySelectionView: View {
           }
 
           Text(search.isEmpty ? "Все валюты" : "Результаты поиска")
-            .font(.caption.weight(.semibold))
+            .font(AppTypography.font(.caption))
             .foregroundStyle(.white)
             .padding(.bottom, 12)
 
@@ -208,9 +208,9 @@ struct CurrencySelectionView: View {
               Image(systemName: "magnifyingglass")
                 .font(.title2)
               Text("Ничего не найдено")
-                .font(.headline)
+                .font(AppTypography.font(.headline))
               Text("Попробуйте другое название или код")
-                .font(.subheadline)
+                .font(AppTypography.font(.subheadline))
             }
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
@@ -222,12 +222,12 @@ struct CurrencySelectionView: View {
               } label: {
                 HStack(spacing: 14) {
                   Text(code)
-                    .font(.system(.subheadline, design: .rounded, weight: .bold))
+                    .font(AppTypography.font(.subheadline))
                     .foregroundStyle(greenInk)
                     .frame(width: 62, height: 48)
                     .background(green.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
                   Text(name(for: code))
-                    .font(.body.weight(.medium))
+                    .font(AppTypography.font(.body))
                     .foregroundStyle(greenInk)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -282,7 +282,7 @@ struct CurrencySelectionView: View {
         .accessibilityLabel("Очистить поиск")
       }
     }
-    .font(.body)
+    .font(AppTypography.font(.body))
     .padding(.horizontal, 20)
     .frame(height: 58)
     .modifier(CurrencySearchGlass())
@@ -294,14 +294,14 @@ struct CurrencySelectionView: View {
     } label: {
       VStack(alignment: .leading, spacing: 4) {
         Text(symbol)
-          .font(.system(size: 27, weight: .medium, design: .rounded))
+          .font(AppTypography.size(27, relativeTo: .title))
           .foregroundStyle(green)
         Spacer(minLength: 4)
         Text(code)
-          .font(.system(.subheadline, design: .rounded, weight: .bold))
+          .font(AppTypography.font(.subheadline))
           .foregroundStyle(greenInk)
         Text(title)
-          .font(.caption)
+          .font(AppTypography.font(.caption))
           .foregroundStyle(greenInk)
           .lineLimit(1)
           .minimumScaleFactor(0.8)

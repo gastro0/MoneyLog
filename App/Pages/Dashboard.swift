@@ -1,6 +1,7 @@
 import Charts
 import MoneyLogCore
 import SwiftUI
+import UIKit
 
 struct Dashboard: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -28,11 +29,11 @@ struct Dashboard: View {
           HStack {
             if bars {
               Button("\(kind.plural) по категориям") { switchKind() }
-                .font(.headline)
+                .font(AppTypography.font(.headline))
                 .accessibilityIdentifier("dashboard.bars.toggle")
             } else {
               Text("\(kind.plural) по категориям")
-                .font(.headline)
+                .font(AppTypography.font(.headline))
             }
             Spacer()
             Image(systemName: bars ? "chart.bar.xaxis" : "chart.donut.fill")
@@ -104,10 +105,10 @@ struct Dashboard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                   VStack(alignment: .trailing, spacing: 2) {
                     Text(Money.text(row.amount, currency: snapshot.ledger.currency))
-                      .font(.subheadline.weight(.semibold))
+                      .font(AppTypography.font(.subheadline))
                       .foregroundStyle(.primary)
                     Text(row.fraction.formatted(.percent.precision(.fractionLength(0))))
-                      .font(.caption)
+                      .font(AppTypography.font(.caption))
                       .foregroundStyle(.secondary)
                   }
                 }
@@ -178,7 +179,20 @@ struct Dashboard: View {
           .foregroundStyle(Color(hex: slice.color))
         }
         .chartLegend(.hidden)
-        .chartAngleSelection(value: $selectedAngle)
+        .chartOverlay { proxy in
+          GeometryReader { geometry in
+            ChartSelectionSurface(
+              select: { location in
+                guard let plotAnchor = proxy.plotFrame else { return }
+                let plot = geometry[plotAnchor]
+                guard plot.contains(location) else { return }
+                let point = CGPoint(x: location.x - plot.minX, y: location.y - plot.minY)
+                selectedAngle = proxy.value(atAngle: proxy.angle(at: point), as: Double.self)
+              },
+              clear: { selectedAngle = nil }
+            )
+          }
+        }
         .animation(
           reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82),
           value: selected?.id
@@ -189,10 +203,10 @@ struct Dashboard: View {
       Button(action: switchKind) {
         VStack(spacing: 5) {
           Text(kind.plural)
-            .font(.caption.weight(.semibold))
+            .font(AppTypography.font(.caption))
             .foregroundStyle(.secondary)
           Text(Money.text(selected?.amount ?? total, currency: snapshot.ledger.currency))
-            .font(.title2.weight(.bold))
+            .font(AppTypography.font(.title2))
             .foregroundStyle(.primary)
             .monospacedDigit()
             .lineLimit(1)
@@ -202,7 +216,7 @@ struct Dashboard: View {
             Text(
               "\(selected.name) · \(selected.fraction.formatted(.percent.precision(.fractionLength(0))))"
             )
-            .font(.caption2.weight(.medium))
+            .font(AppTypography.font(.caption2))
             .foregroundStyle(Color(hex: selected.color))
             .lineLimit(1)
             .minimumScaleFactor(0.75)
@@ -251,5 +265,55 @@ struct Dashboard: View {
     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
       period = next
     }
+  }
+}
+
+private struct ChartSelectionSurface: UIViewRepresentable {
+  let select: (CGPoint) -> Void
+  let clear: () -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator(select: select, clear: clear) }
+
+  func makeUIView(context: Context) -> UIView {
+    let view = UIView()
+    view.backgroundColor = .clear
+    let hold = UILongPressGestureRecognizer(
+      target: context.coordinator, action: #selector(Coordinator.hold(_:)))
+    hold.minimumPressDuration = 0.3
+    hold.cancelsTouchesInView = false
+    hold.delegate = context.coordinator
+    view.addGestureRecognizer(hold)
+    return view
+  }
+
+  func updateUIView(_ view: UIView, context: Context) {
+    context.coordinator.select = select
+    context.coordinator.clear = clear
+  }
+
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    var select: (CGPoint) -> Void
+    var clear: () -> Void
+
+    init(select: @escaping (CGPoint) -> Void, clear: @escaping () -> Void) {
+      self.select = select
+      self.clear = clear
+    }
+
+    @objc func hold(_ gesture: UILongPressGestureRecognizer) {
+      switch gesture.state {
+      case .began, .changed:
+        select(gesture.location(in: gesture.view))
+      case .ended, .cancelled, .failed:
+        clear()
+      default:
+        break
+      }
+    }
+
+    func gestureRecognizer(
+      _ gestureRecognizer: UIGestureRecognizer,
+      shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool { true }
   }
 }

@@ -1,5 +1,6 @@
 import MoneyLogCore
 import SwiftUI
+
 import struct MoneyLogCore.Category
 
 struct EntryEditor: View {
@@ -32,13 +33,15 @@ struct EntryEditor: View {
     NavigationStack {
       VStack(spacing: 8) {
         TextField("Сумма", text: $expression).keyboardType(.decimalPad)
-          .font(.largeTitle).padding(.horizontal).focused($focused)
+          .font(AppTypography.font(.largeTitle)).padding(.horizontal).focused($focused)
           .accessibilityIdentifier("amount")
         if let amount = try? Money.amount(expression, currency: draft.snapshot.ledger.currency) {
           Text(Money.text(amount, currency: draft.snapshot.ledger.currency)).foregroundStyle(
             .secondary)
         }
-        if let validation { Text(validation).foregroundStyle(.red).font(.caption) }
+        if let validation {
+          Text(validation).foregroundStyle(.red).font(AppTypography.font(.caption))
+        }
         HStack {
           ForEach(["+", "−", "×", "÷"], id: \.self) { op in
             Button(op) { expression += " \(op) " }.frame(maxWidth: .infinity).buttonStyle(.bordered)
@@ -60,7 +63,8 @@ struct EntryEditor: View {
                 VStack {
                   Image(systemName: category.symbol).font(.title).foregroundStyle(
                     Color(hex: category.color))
-                  Text(category.name).font(.caption).multilineTextAlignment(.center)
+                  Text(category.name).font(AppTypography.font(.caption))
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(.primary)
                 }.frame(maxWidth: .infinity, minHeight: 76).padding(4)
                   .background(
@@ -71,8 +75,9 @@ struct EntryEditor: View {
             Button {
               showCategory = true
             } label: {
-              Label("Своя категория", systemImage: "plus.circle").font(.caption).frame(
-                minHeight: 76)
+              Label("Своя категория", systemImage: "plus.circle")
+                .font(AppTypography.font(.caption)).frame(
+                  minHeight: 76)
             }
             .accessibilityIdentifier("category.add")
           }.padding()

@@ -1,6 +1,18 @@
 import XCTest
 
 final class EntryFlowTests: XCTestCase {
+  func testDebugLaunchDoesNotRequireCloudKitEntitlement() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--launch-smoke-test", "--reset-history"]
+    app.launch()
+    XCTAssertTrue(app.staticTexts["Выберите валюту"].waitForExistence(timeout: 5))
+    app.buttons["currency.RUB"].tap()
+    app.tabBars.buttons["Настройки"].tap()
+    XCTAssertTrue(
+      app.staticTexts["Данные на iPhone. Для iCloud нужна сборка с CloudKit."]
+        .waitForExistence(timeout: 5))
+  }
+
   func testHistoryRetainsPeriodAndVisiblePositionAcrossTabs() {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history"]
@@ -252,6 +264,67 @@ final class EntryFlowTests: XCTestCase {
         thenDragTo: category.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)))
     XCTAssertTrue(app.navigationBars["История"].waitForExistence(timeout: 3))
     XCTAssertTrue(app.buttons["Все категории"].exists)
+  }
+
+  func testChartHoldDoesNotDelayVerticalScroll() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-chart-scroll"]
+    app.launch()
+    let ring = app.buttons["dashboard.ring.toggle"]
+    XCTAssertTrue(ring.waitForExistence(timeout: 3))
+    let heading = app.staticTexts["Расходы по категориям"]
+    let initialY = heading.frame.minY
+    let total = ring.value as? String
+
+    let slice = ring.coordinate(withNormalizedOffset: CGVector(dx: 1.15, dy: 0.5))
+    slice.tap()
+    XCTAssertEqual(ring.value as? String, total)
+    slice.press(forDuration: 0.6)
+    XCTAssertEqual(ring.value as? String, total)
+    app.scrollViews.firstMatch.swipeUp()
+
+    XCTAssertLessThan(heading.frame.minY, initialY - 40)
+  }
+
+  func testHistorySwipeDoesNotOpenEntryButTapDoes() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history"]
+    app.launch()
+    app.tabBars.buttons["История"].tap()
+    app.buttons["Предыдущий период"].tap()
+    let row = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH 'history.entry.'")
+    ).firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 3))
+
+    row.swipeUp()
+    XCTAssertFalse(app.textFields["amount"].exists)
+    guard
+      let visibleRow = app.buttons.matching(
+        NSPredicate(format: "identifier BEGINSWITH 'history.entry.'")
+      ).allElementsBoundByIndex.first(where: \.isHittable)
+    else {
+      XCTFail("После прокрутки нет видимой операции")
+      return
+    }
+    visibleRow.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+      .press(
+        forDuration: 0.05,
+        thenDragTo: visibleRow.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)))
+    XCTAssertTrue(app.navigationBars["Настройки"].waitForExistence(timeout: 3))
+    XCTAssertFalse(app.textFields["amount"].exists)
+
+    app.tabBars.buttons["История"].tap()
+    guard
+      let tappableRow = app.buttons.matching(
+        NSPredicate(format: "identifier BEGINSWITH 'history.entry.'")
+      ).allElementsBoundByIndex.first(where: \.isHittable)
+    else {
+      XCTFail("После возврата нет видимой операции")
+      return
+    }
+    tappableRow.tap()
+    XCTAssertTrue(app.textFields["amount"].waitForExistence(timeout: 3))
   }
 
   private func swipe(_ app: XCUIApplication, from start: CGFloat, to end: CGFloat) {

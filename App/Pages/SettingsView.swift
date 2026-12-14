@@ -1,6 +1,7 @@
 import MoneyLogCore
 import SwiftUI
 import UniformTypeIdentifiers
+
 import struct MoneyLogCore.Category
 
 struct BackupDocument: FileDocument {
@@ -60,7 +61,7 @@ struct SettingsView: View {
           }
           .accessibilityIdentifier("currency.change")
         }
-        Text(model.cloudStatus).font(.footnote)
+        Text(model.cloudStatus).font(AppTypography.font(.footnote))
         Button("Синхронизировать") { Task { await model.sync() } }
         Button("Сохранить копию в файл") { export(Backup(snapshot.ledger)) }
         Button("Восстановить из файла") { importing = true }
