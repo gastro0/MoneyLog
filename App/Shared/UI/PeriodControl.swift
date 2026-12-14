@@ -19,7 +19,7 @@ struct PeriodControl: View {
             Button(unit.rawValue) { period.unit = unit }
           }
         } label: {
-          Text(period.title).font(.headline)
+          Text(period.title).font(AppTypography.font(.headline))
         }
         Spacer()
         Button {

@@ -85,34 +85,45 @@ private struct HistoryRow: View {
   let edit: () -> Void
   let delete: () -> Void
   @State private var revealDelete = false
+  @State private var suppressEditUntil = Date.distantPast
   var body: some View {
     HStack {
-      Button(action: edit) {
+      Button {
+        if Date() >= suppressEditUntil { edit() }
+      } label: {
         HStack {
           Image(systemName: category?.symbol ?? "circle").foregroundStyle(
             Color(hex: category?.color ?? "888888"))
           VStack(alignment: .leading) {
             Text(category?.name ?? "")
-            Text(entry.day.formatted()).font(.caption).foregroundStyle(.secondary)
-            if !entry.note.isEmpty { Text(entry.note).font(.caption) }
+            Text(entry.day.formatted()).font(AppTypography.font(.caption)).foregroundStyle(
+              .secondary)
+            if !entry.note.isEmpty { Text(entry.note).font(AppTypography.font(.caption)) }
           }
           Spacer()
           VStack(alignment: .trailing) {
             Text(Money.text(entry.amount, currency: currency)).monospacedDigit()
-            Text(category?.kind.singular ?? "").font(.caption).foregroundStyle(.secondary)
+            Text(category?.kind.singular ?? "").font(AppTypography.font(.caption))
+              .foregroundStyle(.secondary)
           }
         }.padding().contentShape(Rectangle())
-      }.buttonStyle(.plain)
+      }
+      .buttonStyle(.plain)
+      .accessibilityIdentifier("history.entry.\(entry.id)")
       if revealDelete { Button("Удалить", role: .destructive, action: delete).padding(.trailing) }
     }
     .simultaneousGesture(
-      DragGesture(minimumDistance: 30).onEnded {
-        if $0.startLocation.x >= edgeStart,
-          abs($0.translation.width) > abs($0.translation.height)
-        {
-          revealDelete = $0.translation.width < 0
+      DragGesture(minimumDistance: 8, coordinateSpace: .global)
+        .onChanged { _ in suppressEditUntil = Date().addingTimeInterval(0.35) }
+        .onEnded { value in
+          suppressEditUntil = Date().addingTimeInterval(0.35)
+          if value.startLocation.x >= edgeStart,
+            abs(value.translation.width) > 30,
+            abs(value.translation.width) > abs(value.translation.height)
+          {
+            revealDelete = value.translation.width < 0
+          }
         }
-      }
     )
     .accessibilityAction(named: Text("Удалить"), delete)
     Divider()

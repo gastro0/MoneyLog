@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct MoneyLogApp: App {
+  init() { AppTypography.configureUIKit() }
   @UIApplicationDelegateAdaptor(CloudNotifications.self) private var notifications
   @StateObject private var model = AppModel()
   @AppStorage("appearance") private var appearance = "Системная"
@@ -15,6 +16,7 @@ struct MoneyLogApp: App {
           UIApplication.shared.registerForRemoteNotifications()
         }
         .environmentObject(model)
+        .environment(\.font, AppTypography.font(.body))
         .environment(\.locale, Money.displayLocale)
         .preferredColorScheme(
           appearance == "Тёмная" ? .dark : appearance == "Светлая" ? .light : nil

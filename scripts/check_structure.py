@@ -39,6 +39,34 @@ try:
 except (OSError, KeyError, StopIteration, ValueError) as error:
     errors.append(f"App icon asset is missing or invalid: {error}")
 
+font = root / "App/Resources/Manrope-ExtraBold.ttf"
+font_license = root / "App/Resources/Manrope-OFL.txt"
+try:
+    font_bytes = font.read_bytes()
+    if font_bytes[:4] != b"\x00\x01\x00\x00":
+        errors.append("Manrope-ExtraBold.ttf is not a TrueType font.")
+    else:
+        table_count = struct.unpack_from(">H", font_bytes, 4)[0]
+        tables = {
+            font_bytes[12 + index * 16:16 + index * 16]:
+            struct.unpack_from(">I", font_bytes, 20 + index * 16)[0]
+            for index in range(table_count)
+        }
+        os2_offset = tables.get(b"OS/2")
+        if os2_offset is None or struct.unpack_from(">H", font_bytes, os2_offset + 4)[0] != 800:
+            errors.append("Manrope-ExtraBold.ttf must have weight 800.")
+    if "SIL OPEN FONT LICENSE" not in font_license.read_text(encoding="utf-8"):
+        errors.append("Manrope font license is missing.")
+    info = (root / "App/Info.plist").read_text(encoding="utf-8")
+    if "<key>UIAppFonts</key>" not in info or "Manrope-ExtraBold.ttf" not in info:
+        errors.append("Manrope is not registered in Info.plist.")
+    for path in (font, font_license):
+        relative = path.relative_to(root).as_posix()
+        if f'path = "{relative}"' not in project:
+            errors.append(f"{relative} is missing from the Xcode project.")
+except OSError as error:
+    errors.append(f"Manrope font resource is missing: {error}")
+
 for path in (root / "Core/Sources/MoneyLogCore").rglob("*.swift"):
     imports = re.findall(r"^import (\w+)", path.read_text(encoding="utf-8"), re.MULTILINE)
     if set(imports) - {"Foundation", "CoreFoundation", "CSQLite"}:

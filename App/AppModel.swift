@@ -25,7 +25,9 @@ final class AppModel: ObservableObject {
         for: .applicationSupportDirectory, in: .userDomainMask,
         appropriateFor: nil, create: true)
       #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
+        if ProcessInfo.processInfo.arguments.contains("--ui-testing")
+          || ProcessInfo.processInfo.arguments.contains("--launch-smoke-test")
+        {
           folder = FileManager.default.temporaryDirectory.appendingPathComponent("MoneyLogUITests")
           if ProcessInfo.processInfo.arguments.contains("--reset-history"),
             FileManager.default.fileExists(atPath: folder.path)
@@ -37,6 +39,21 @@ final class AppModel: ObservableObject {
       let openedRepository = try LedgerRepository(
         file: folder.appendingPathComponent("MoneyLog/history.sqlite"))
       #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--seed-chart-scroll"),
+          openedRepository.local == nil
+        {
+          let repository = openedRepository
+          try repository.create(currency: "RUB")
+          if let state = repository.local?.snapshot {
+            for index in 0..<10 {
+              if let category = state.ledger.categories["expense.\(index)"] {
+                try repository.save(
+                  id: UUID().uuidString, expression: "250", category: category,
+                  day: Day(), note: "Категория \(index)", generation: state.generation)
+              }
+            }
+          }
+        }
         if ProcessInfo.processInfo.arguments.contains("--seed-history"),
           openedRepository.local == nil
         {
