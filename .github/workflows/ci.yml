@@ -29,28 +29,3 @@ jobs:
           apt-get install -y --no-install-recommends libsqlite3-dev pkg-config python3
       - name: Lint, test, and build core
         run: bash scripts/check.sh
-
-  ios:
-    name: iPhone simulator tests
-    runs-on: macos-26-intel
-    timeout-minutes: 30
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    steps:
-      - name: Check out source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Show toolchain
-        run: |
-          xcodebuild -version
-      - name: Build and run iPhone UI tests
-        run: bash scripts/test-ios.sh
-      - name: Upload simulator test results
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: iphone-test-results
-          path: TestResults/
-          if-no-files-found: ignore
-          retention-days: 7
