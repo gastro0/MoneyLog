@@ -39,13 +39,15 @@ try:
 except (OSError, KeyError, StopIteration, ValueError) as error:
     errors.append(f"App icon asset is missing or invalid: {error}")
 
-font = root / "App/Resources/Manrope-ExtraBold.ttf"
 font_license = root / "App/Resources/Manrope-OFL.txt"
 try:
-    font_bytes = font.read_bytes()
-    if font_bytes[:4] != b"\x00\x01\x00\x00":
-        errors.append("Manrope-ExtraBold.ttf is not a TrueType font.")
-    else:
+    info = (root / "App/Info.plist").read_text(encoding="utf-8")
+    for weight, expected in (("Medium", 500), ("SemiBold", 600), ("ExtraBold", 800)):
+        font = root / f"App/Resources/Manrope-{weight}.ttf"
+        font_bytes = font.read_bytes()
+        if font_bytes[:4] != b"\x00\x01\x00\x00":
+            errors.append(f"{font.name} is not a TrueType font.")
+            continue
         table_count = struct.unpack_from(">H", font_bytes, 4)[0]
         tables = {
             font_bytes[12 + index * 16:16 + index * 16]:
@@ -53,19 +55,33 @@ try:
             for index in range(table_count)
         }
         os2_offset = tables.get(b"OS/2")
-        if os2_offset is None or struct.unpack_from(">H", font_bytes, os2_offset + 4)[0] != 800:
-            errors.append("Manrope-ExtraBold.ttf must have weight 800.")
+        if os2_offset is None or struct.unpack_from(">H", font_bytes, os2_offset + 4)[0] != expected:
+            errors.append(f"{font.name} must have weight {expected}.")
+        if font.name not in info:
+            errors.append(f"{font.name} is not registered in Info.plist.")
+        if f'path = "{font.relative_to(root).as_posix()}"' not in project:
+            errors.append(f"{font.name} is missing from the Xcode project.")
     if "SIL OPEN FONT LICENSE" not in font_license.read_text(encoding="utf-8"):
         errors.append("Manrope font license is missing.")
-    info = (root / "App/Info.plist").read_text(encoding="utf-8")
-    if "<key>UIAppFonts</key>" not in info or "Manrope-ExtraBold.ttf" not in info:
-        errors.append("Manrope is not registered in Info.plist.")
-    for path in (font, font_license):
-        relative = path.relative_to(root).as_posix()
-        if f'path = "{relative}"' not in project:
-            errors.append(f"{relative} is missing from the Xcode project.")
+    if "<key>UIAppFonts</key>" not in info:
+        errors.append("Manrope fonts are not registered in Info.plist.")
+    if f'path = "{font_license.relative_to(root).as_posix()}"' not in project:
+        errors.append("Manrope font license is missing from the Xcode project.")
 except OSError as error:
     errors.append(f"Manrope font resource is missing: {error}")
+
+palette = (root / "App/Shared/UI/Color.swift").read_text(encoding="utf-8")
+def contrast_against_white(color):
+    channels = [int(color[index:index + 2], 16) / 255 for index in (0, 2, 4)]
+    linear = [value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+              for value in channels]
+    luminance = sum(value * factor for value, factor in zip(linear, (0.2126, 0.7152, 0.0722)))
+    return 1.05 / (luminance + 0.05)
+
+for role in ("ink", "expense"):
+    match = re.search(rf'static let {role} = Color\(hex: "([0-9A-Fa-f]{{6}})"\)', palette)
+    if not match or contrast_against_white(match.group(1)) < 4.5:
+        errors.append(f"{role} must provide at least 4.5:1 contrast against white.")
 
 for path in (root / "Core/Sources/MoneyLogCore").rglob("*.swift"):
     imports = re.findall(r"^import (\w+)", path.read_text(encoding="utf-8"), re.MULTILINE)

@@ -17,6 +17,7 @@ struct MoneyLogApp: App {
         }
         .environmentObject(model)
         .environment(\.font, AppTypography.font(.body))
+        .tint(AppPalette.accent)
         .environment(\.locale, Money.displayLocale)
         .preferredColorScheme(
           appearance == "Тёмная" ? .dark : appearance == "Светлая" ? .light : nil

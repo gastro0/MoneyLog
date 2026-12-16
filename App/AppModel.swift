@@ -71,6 +71,27 @@ final class AppModel: ObservableObject {
             }
           }
         }
+        if ProcessInfo.processInfo.arguments.contains("--seed-history-days"),
+          openedRepository.local == nil
+        {
+          let repository = openedRepository
+          try repository.create(currency: "RUB")
+          if let state = repository.local?.snapshot,
+            let expense = state.ledger.categories["expense.0"],
+            let income = state.ledger.categories["income.0"]
+          {
+            for (index, category, amount, day) in [
+              (1, expense, "250", Day()),
+              (2, expense, "100", Day()),
+              (3, income, "1000", Day()),
+              (4, expense, "50", Day().adding(.day, -1)),
+            ] {
+              try repository.save(
+                id: UUID().uuidString, expression: amount, category: category,
+                day: day, note: "Запись \(index)", generation: state.generation)
+            }
+          }
+        }
       #endif
       repository = openedRepository
       snapshot = openedRepository.local?.snapshot

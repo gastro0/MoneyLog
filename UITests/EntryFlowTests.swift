@@ -18,6 +18,7 @@ final class EntryFlowTests: XCTestCase {
     app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history"]
     app.launch()
     app.tabBars.buttons["История"].tap()
+    selectMonth(app)
     app.buttons["Предыдущий период"].tap()
     let history = app.scrollViews.firstMatch
     history.swipeUp()
@@ -53,12 +54,11 @@ final class EntryFlowTests: XCTestCase {
     search.typeText("RUB")
     app.buttons["currency.RUB"].tap()
     app.buttons["entry.add.expense"].tap()
-    let amount = app.textFields["amount"]
-    XCTAssertTrue(amount.waitForExistence(timeout: 3))
-    amount.tap()
-    amount.typeText("1800")
-    app.buttons["÷"].tap()
-    amount.typeText("3")
+    XCTAssertTrue(app.buttons["entry.chooseCategory"].waitForExistence(timeout: 3))
+    XCTAssertFalse(app.buttons["entry.chooseCategory"].isEnabled)
+    tapKeys(app, ["1", "8", "0", "0", "÷", "3", "="])
+    XCTAssertTrue(app.staticTexts["calculator.expression"].label.contains("1800 ÷ 3"))
+    app.buttons["entry.chooseCategory"].tap()
     app.buttons["category.expense.1"].tap()
     XCTAssertTrue(app.buttons["Изменить последнюю запись"].waitForExistence(timeout: 3))
     app.tabBars.buttons["История"].tap()
@@ -88,9 +88,8 @@ final class EntryFlowTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["EUR"].firstMatch.waitForExistence(timeout: 3))
     app.tabBars.buttons["Обзор"].tap()
     app.buttons["entry.add.income"].tap()
-    let amount = app.textFields["amount"]
-    amount.tap()
-    amount.typeText("100")
+    tapKeys(app, ["1", "0", "0"])
+    app.buttons["entry.chooseCategory"].tap()
     app.buttons["category.income.0"].tap()
     app.tabBars.buttons["Настройки"].tap()
     XCTAssertFalse(app.buttons["currency.change"].exists)
@@ -102,24 +101,29 @@ final class EntryFlowTests: XCTestCase {
     app.launch()
     app.buttons["currency.RUB"].tap()
     app.buttons["entry.add.expense"].tap()
+    tapKeys(app, ["5", "0"])
+    app.buttons["entry.chooseCategory"].tap()
     app.buttons["category.add"].tap()
     let name = app.textFields["category.name"]
     XCTAssertTrue(name.waitForExistence(timeout: 3))
+    XCTAssertFalse(app.staticTexts["Цвет"].exists)
     name.tap()
     name.typeText("Доставка")
-    app.buttons["category.save"].tap()
-    XCTAssertTrue(app.staticTexts["Доставка"].firstMatch.waitForExistence(timeout: 3))
-    app.buttons["Отмена"].tap()
+    app.buttons["category.record"].tap()
+    XCTAssertTrue(app.buttons["Изменить последнюю запись"].waitForExistence(timeout: 3))
     app.tabBars.buttons["Настройки"].tap()
     app.buttons["category.add.income"].tap()
     let incomeName = app.textFields["category.name"]
     XCTAssertTrue(incomeName.waitForExistence(timeout: 3))
+    XCTAssertFalse(app.staticTexts["Цвет"].exists)
     incomeName.tap()
     incomeName.typeText("Возврат")
     app.buttons["category.save"].tap()
     XCTAssertTrue(app.staticTexts["Возврат"].firstMatch.waitForExistence(timeout: 3))
     app.tabBars.buttons["Обзор"].tap()
     app.buttons["entry.add.income"].tap()
+    tapKeys(app, ["1", "0"])
+    app.buttons["entry.chooseCategory"].tap()
     XCTAssertTrue(app.staticTexts["Возврат"].firstMatch.waitForExistence(timeout: 3))
   }
 
@@ -129,12 +133,12 @@ final class EntryFlowTests: XCTestCase {
     app.launch()
     app.buttons["currency.RUB"].tap()
     app.buttons["entry.add.expense"].tap()
-    let amount = app.textFields["amount"]
-    amount.tap()
-    amount.typeText("75")
+    tapKeys(app, ["7", "5"])
+    app.buttons["entry.chooseCategory"].tap()
     app.buttons["category.add"].tap()
     let name = app.textFields["category.name"]
     XCTAssertTrue(name.waitForExistence(timeout: 3))
+    XCTAssertFalse(app.staticTexts["Цвет"].exists)
     name.tap()
     name.typeText("Книги")
     app.buttons["category.record"].tap()
@@ -149,24 +153,29 @@ final class EntryFlowTests: XCTestCase {
     app.launch()
     app.buttons["currency.RUB"].tap()
     app.buttons["entry.add.income"].tap()
+    tapKeys(app, ["3", "0"])
+    app.buttons["entry.chooseCategory"].tap()
     app.buttons["category.add"].tap()
     let incomeName = app.textFields["category.name"]
     XCTAssertTrue(incomeName.waitForExistence(timeout: 3))
+    XCTAssertFalse(app.staticTexts["Цвет"].exists)
     incomeName.tap()
     incomeName.typeText("Подарки")
-    app.buttons["category.save"].tap()
-    XCTAssertTrue(app.staticTexts["Подарки"].firstMatch.waitForExistence(timeout: 3))
-    app.buttons["Отмена"].tap()
+    app.buttons["category.record"].tap()
+    XCTAssertTrue(app.buttons["Изменить последнюю запись"].waitForExistence(timeout: 3))
     app.tabBars.buttons["Настройки"].tap()
     app.buttons["category.add.expense"].tap()
     let expenseName = app.textFields["category.name"]
     XCTAssertTrue(expenseName.waitForExistence(timeout: 3))
+    XCTAssertFalse(app.staticTexts["Цвет"].exists)
     expenseName.tap()
     expenseName.typeText("Транспорт")
     app.buttons["category.save"].tap()
     XCTAssertTrue(app.staticTexts["Транспорт"].firstMatch.waitForExistence(timeout: 3))
     app.tabBars.buttons["Обзор"].tap()
     app.buttons["entry.add.expense"].tap()
+    tapKeys(app, ["1", "0"])
+    app.buttons["entry.chooseCategory"].tap()
     XCTAssertTrue(app.staticTexts["Транспорт"].firstMatch.waitForExistence(timeout: 3))
   }
 
@@ -198,6 +207,7 @@ final class EntryFlowTests: XCTestCase {
     app.launch()
     swipe(app, from: 0.78, to: 0.18)
     XCTAssertTrue(app.navigationBars["История"].waitForExistence(timeout: 3))
+    selectMonth(app)
     app.buttons["Предыдущий период"].tap()
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "ru_RU")
@@ -228,11 +238,47 @@ final class EntryFlowTests: XCTestCase {
     XCTAssertTrue(app.navigationBars["История"].waitForExistence(timeout: 3))
   }
 
+  func testTabSwipesWorkAfterVerticalScrollAndShortSwipe() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-chart-scroll"]
+    app.launch()
+    let ring = app.buttons["dashboard.ring.toggle"]
+    XCTAssertTrue(ring.waitForExistence(timeout: 3))
+    ring.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      .press(
+        forDuration: 0.05,
+        thenDragTo: ring.coordinate(
+          withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)
+        ).withOffset(CGVector(dx: 0, dy: -260)))
+    let category = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH 'dashboard.category.'")
+    ).allElementsBoundByIndex.first(where: \.isHittable)
+    XCTAssertNotNil(category)
+    guard let category else { return }
+    let start = category.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+    start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -50, dy: 0)))
+    XCTAssertTrue(app.tabBars.buttons["Обзор"].isSelected)
+    start.press(
+      forDuration: 0.05,
+      thenDragTo: start.withOffset(
+        CGVector(dx: -app.frame.width * 0.6, dy: 0)))
+    XCTAssertTrue(app.tabBars.buttons["История"].isSelected)
+    XCTAssertFalse(app.buttons["entry.chooseCategory"].exists)
+    XCTAssertTrue(app.buttons["Все категории"].exists)
+    XCTAssertTrue(app.buttons["Всё время"].exists)
+    XCTAssertFalse(app.buttons["history.resetFilters"].exists)
+    swipe(app, from: 0.78, to: 0.18)
+    XCTAssertTrue(app.tabBars.buttons["Настройки"].isSelected)
+    swipe(app, from: 0.22, to: 0.82)
+    XCTAssertTrue(app.tabBars.buttons["История"].isSelected)
+  }
+
   func testHistoryDeleteRevealRequiresRightEdgeSwipe() {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history"]
     app.launch()
     app.tabBars.buttons["История"].tap()
+    selectMonth(app)
     app.buttons["Предыдущий период"].tap()
     swipe(app, from: 0.96, to: 0.45)
     XCTAssertTrue(app.buttons["Удалить"].firstMatch.waitForExistence(timeout: 3))
@@ -245,10 +291,7 @@ final class EntryFlowTests: XCTestCase {
     app.launch()
     let ring = app.buttons["dashboard.ring.toggle"]
     XCTAssertTrue(ring.waitForExistence(timeout: 3))
-    ring.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
-      .press(
-        forDuration: 0.05,
-        thenDragTo: ring.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)))
+    swipeChartToPreviousPeriod(app)
     XCTAssertTrue(app.staticTexts["Расходы по категориям"].exists)
     XCTAssertTrue(app.navigationBars["MoneyLog"].exists)
     let previous = Calendar.current.date(byAdding: .month, value: -1, to: Date())!
@@ -266,7 +309,62 @@ final class EntryFlowTests: XCTestCase {
     XCTAssertTrue(app.buttons["Все категории"].exists)
   }
 
-  func testChartHoldDoesNotDelayVerticalScroll() {
+  func testSelectingWeekUsesCurrentWeekAndSwipesKeepWeeklyPeriod() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-chart-scroll"]
+    app.launch()
+    let selector = app.buttons["period.select"]
+    XCTAssertTrue(selector.waitForExistence(timeout: 3))
+    app.buttons["Предыдущий период"].tap()
+    selector.tap()
+    app.buttons["Неделя"].tap()
+    XCTAssertEqual(selector.label, weekTitle(containing: Date()))
+    XCTAssertEqual(selector.value as? String, "Неделя")
+    let ring = app.buttons["dashboard.ring.toggle"]
+    XCTAssertEqual((ring.value as? String)?.filter(\.isNumber), "2500")
+    swipeChartToPreviousPeriod(app)
+    let previousWeek = Calendar.current.date(byAdding: .day, value: -7, to: Date())!
+    XCTAssertEqual(selector.label, weekTitle(containing: previousWeek))
+    XCTAssertEqual(selector.value as? String, "Неделя")
+    XCTAssertEqual((ring.value as? String)?.filter(\.isNumber), "0")
+    selector.tap()
+    app.buttons["Неделя"].tap()
+    XCTAssertEqual(selector.label, weekTitle(containing: Date()))
+    XCTAssertEqual((ring.value as? String)?.filter(\.isNumber), "2500")
+    XCTAssertFalse(app.buttons["Следующий период"].isEnabled)
+  }
+
+  func testYearAndAllTimeRemainSelectedDuringChartSwipes() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-chart-scroll"]
+    app.launch()
+    let selector = app.buttons["period.select"]
+    XCTAssertTrue(selector.waitForExistence(timeout: 3))
+    app.buttons["Предыдущий период"].tap()
+    selector.tap()
+    app.buttons["Год"].tap()
+    let year = Calendar.current.component(.year, from: Date())
+    XCTAssertEqual(selector.label, String(year))
+    XCTAssertEqual(selector.value as? String, "Год")
+    let ring = app.buttons["dashboard.ring.toggle"]
+    XCTAssertEqual((ring.value as? String)?.filter(\.isNumber), "2500")
+    swipeChartToPreviousPeriod(app)
+    XCTAssertEqual(selector.label, String(year - 1))
+    XCTAssertEqual(selector.value as? String, "Год")
+    XCTAssertEqual((ring.value as? String)?.filter(\.isNumber), "0")
+    selector.tap()
+    app.buttons["Год"].tap()
+    XCTAssertEqual(selector.label, String(year))
+    selector.tap()
+    app.buttons["Всё время"].tap()
+    swipeChartToPreviousPeriod(app)
+    XCTAssertEqual(selector.label, "Всё время")
+    XCTAssertEqual((ring.value as? String)?.filter(\.isNumber), "2500")
+    XCTAssertFalse(app.buttons["Предыдущий период"].exists)
+    XCTAssertFalse(app.buttons["Следующий период"].exists)
+  }
+
+  func testChartHoldLocksScrollAndReleaseImmediatelyUnlocksIt() {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--reset-history", "--seed-chart-scroll"]
     app.launch()
@@ -281,9 +379,132 @@ final class EntryFlowTests: XCTestCase {
     XCTAssertEqual(ring.value as? String, total)
     slice.press(forDuration: 0.6)
     XCTAssertEqual(ring.value as? String, total)
-    app.scrollViews.firstMatch.swipeUp()
-
+    slice.press(
+      forDuration: 0.6,
+      thenDragTo: slice.withOffset(CGVector(dx: 0, dy: -120)))
+    XCTAssertEqual(heading.frame.minY, initialY, accuracy: 2)
+    XCTAssertEqual(ring.value as? String, total)
+    // The next drag must scroll immediately; inspection must leave no stale lock.
+    slice.press(
+      forDuration: 0.05,
+      thenDragTo: slice.withOffset(CGVector(dx: 0, dy: -120)))
     XCTAssertLessThan(heading.frame.minY, initialY - 40)
+    let scrolledY = heading.frame.minY
+    app.scrollViews.firstMatch.swipeDown()
+    XCTAssertGreaterThan(heading.frame.minY, scrolledY + 40)
+  }
+
+  func testOverviewScrollsFromChartCenterRingHeaderAndPageMargins() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-chart-scroll"]
+    for area in ["center", "ring", "header", "category", "left", "right"] {
+      app.launch()
+      let ring = app.buttons["dashboard.ring.toggle"]
+      XCTAssertTrue(ring.waitForExistence(timeout: 3))
+      let heading = app.staticTexts["Расходы по категориям"]
+      let initialY = heading.frame.minY
+      let start: XCUICoordinate
+      switch area {
+      case "category":
+        let category = app.buttons.matching(
+          NSPredicate(format: "identifier BEGINSWITH 'dashboard.category.'")
+        ).firstMatch
+        XCTAssertTrue(category.isHittable)
+        start = category.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      case "header": start = heading.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      case "ring": start = ring.coordinate(withNormalizedOffset: CGVector(dx: 1.15, dy: 0.5))
+      case "left", "right":
+        start = app.coordinate(withNormalizedOffset: .zero).withOffset(
+          CGVector(dx: app.frame.width * (area == "left" ? 0.02 : 0.98), dy: ring.frame.midY))
+      default: start = ring.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      }
+      start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -100)))
+      XCTAssertLessThan(heading.frame.minY, initialY - 35, area)
+      XCTAssertTrue(app.navigationBars["MoneyLog"].isHittable, area)
+      XCTAssertFalse(app.buttons["entry.chooseCategory"].exists, area)
+      app.terminate()
+    }
+  }
+
+  func testHistoryScrollsFromRowsDayHeaderAndPageMargins() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history"]
+    for area in ["row", "header", "left", "right"] {
+      app.launch()
+      app.tabBars.buttons["История"].tap()
+      let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'history.entry.'"))
+      XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 3))
+      let visible = rows.allElementsBoundByIndex.filter(\.isHittable)
+      XCTAssertGreaterThan(visible.count, 2)
+      guard visible.count > 2 else {
+        app.terminate()
+        continue
+      }
+      let row = visible[2]
+      let initialY = row.frame.minY
+      let start: XCUICoordinate
+      if area == "header" {
+        start = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Итог дня'"))
+          .firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      } else if area == "left" || area == "right" {
+        start = app.coordinate(withNormalizedOffset: .zero).withOffset(
+          CGVector(dx: app.frame.width * (area == "left" ? 0.02 : 0.98), dy: row.frame.midY))
+      } else {
+        start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      }
+      start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -100)))
+      XCTAssertTrue(row.isHittable, area)
+      XCTAssertLessThan(row.frame.minY, initialY - 35, area)
+      XCTAssertTrue(app.navigationBars["История"].isHittable, area)
+      XCTAssertFalse(app.buttons["entry.chooseCategory"].exists, area)
+      XCTAssertFalse(app.buttons["Удалить"].exists, area)
+      app.terminate()
+    }
+  }
+
+  func testShortCategorySwipeDoesNotApplyFilterButNextTapDoes() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-chart-scroll"]
+    app.launch()
+    app.scrollViews["dashboard.scroll"].swipeUp()
+    let category = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH 'dashboard.category.'")
+    ).allElementsBoundByIndex.first(where: \.isHittable)
+    XCTAssertNotNil(category)
+    guard let category else { return }
+    let start = category.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+    start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: -50, dy: 0)))
+    XCTAssertTrue(app.tabBars.buttons["Обзор"].isSelected)
+    XCTAssertFalse(app.buttons["entry.chooseCategory"].exists)
+    category.tap()
+    XCTAssertTrue(app.tabBars.buttons["История"].isSelected)
+    XCTAssertTrue(app.buttons["history.resetFilters"].exists)
+    XCTAssertFalse(app.buttons["Все категории"].exists)
+  }
+
+  func testDraggingAcrossHistoryRowsDoesNotOpenEditorButNextTapDoes() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history"]
+    app.launch()
+    app.tabBars.buttons["История"].tap()
+    let query = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'history.entry.'"))
+    XCTAssertTrue(query.firstMatch.waitForExistence(timeout: 3))
+    let rows = query.allElementsBoundByIndex.filter(\.isHittable)
+    guard rows.count > 2 else {
+      XCTFail("Недостаточно видимых записей")
+      return
+    }
+    let start = rows[2].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    let end = rows[0].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.8)
+    XCTAssertTrue(app.tabBars.buttons["История"].isSelected)
+    XCTAssertFalse(app.buttons["entry.chooseCategory"].exists)
+    guard let row = query.allElementsBoundByIndex.first(where: \.isHittable) else {
+      XCTFail("После свайпа нет видимой записи")
+      return
+    }
+    row.tap()
+    XCTAssertTrue(app.buttons["entry.chooseCategory"].waitForExistence(timeout: 3))
   }
 
   func testHistorySwipeDoesNotOpenEntryButTapDoes() {
@@ -291,6 +512,7 @@ final class EntryFlowTests: XCTestCase {
     app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history"]
     app.launch()
     app.tabBars.buttons["История"].tap()
+    selectMonth(app)
     app.buttons["Предыдущий период"].tap()
     let row = app.buttons.matching(
       NSPredicate(format: "identifier BEGINSWITH 'history.entry.'")
@@ -298,7 +520,7 @@ final class EntryFlowTests: XCTestCase {
     XCTAssertTrue(row.waitForExistence(timeout: 3))
 
     row.swipeUp()
-    XCTAssertFalse(app.textFields["amount"].exists)
+    XCTAssertFalse(app.buttons["entry.chooseCategory"].exists)
     guard
       let visibleRow = app.buttons.matching(
         NSPredicate(format: "identifier BEGINSWITH 'history.entry.'")
@@ -312,7 +534,7 @@ final class EntryFlowTests: XCTestCase {
         forDuration: 0.05,
         thenDragTo: visibleRow.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)))
     XCTAssertTrue(app.navigationBars["Настройки"].waitForExistence(timeout: 3))
-    XCTAssertFalse(app.textFields["amount"].exists)
+    XCTAssertFalse(app.buttons["entry.chooseCategory"].exists)
 
     app.tabBars.buttons["История"].tap()
     guard
@@ -324,12 +546,180 @@ final class EntryFlowTests: XCTestCase {
       return
     }
     tappableRow.tap()
-    XCTAssertTrue(app.textFields["amount"].waitForExistence(timeout: 3))
+    XCTAssertTrue(app.buttons["entry.chooseCategory"].waitForExistence(timeout: 3))
+  }
+
+  func testCalculatorKeepsAmountWhenAddingNote() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history"]
+    app.launch()
+    app.buttons["currency.RUB"].tap()
+    app.buttons["entry.add.expense"].tap()
+    tapKeys(app, ["1", "2", ",", "5"])
+    let note = app.textFields["entry.note"]
+    note.tap()
+    note.typeText("Обед")
+    app.buttons["Готово"].tap()
+    XCTAssertTrue(app.staticTexts["calculator.amount"].label.contains("12"))
+    app.buttons["entry.chooseCategory"].tap()
+    app.buttons["category.expense.1"].tap()
+    app.tabBars.buttons["История"].tap()
+    XCTAssertTrue(app.staticTexts["Обед"].waitForExistence(timeout: 3))
+  }
+
+  private func tapKeys(_ app: XCUIApplication, _ keys: [String]) {
+    for key in keys { app.buttons["calculator.key.\(key)"].tap() }
+  }
+
+  func testFullHistoryShowsDailyGroupsAndDayFilter() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history-days"]
+    app.launch()
+    app.tabBars.buttons["История"].tap()
+    XCTAssertTrue(app.buttons["Всё время"].waitForExistence(timeout: 3))
+
+    let today = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+    let yesterday = Calendar.current.dateComponents(
+      [.year, .month, .day], from: Calendar.current.date(byAdding: .day, value: -1, to: Date())!)
+    let todayID = "history.day.\(today.year!).\(today.month!).\(today.day!)"
+    let yesterdayID = "history.day.\(yesterday.year!).\(yesterday.month!).\(yesterday.day!)"
+    XCTAssertTrue(app.descendants(matching: .any)[todayID].exists)
+    XCTAssertTrue(app.descendants(matching: .any)[yesterdayID].exists)
+    let todayBalance = app.staticTexts[
+      "history.balance.\(today.year!).\(today.month!).\(today.day!)"]
+    let yesterdayBalance = app.staticTexts[
+      "history.balance.\(yesterday.year!).\(yesterday.month!).\(yesterday.day!)"]
+    XCTAssertTrue(todayBalance.label.contains("+ 650"))
+    XCTAssertTrue(yesterdayBalance.label.contains("− 50"))
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '−'"))
+        .firstMatch.exists)
+    XCTAssertTrue(
+      app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '+'"))
+        .firstMatch.exists)
+    app.buttons["Всё время"].tap()
+    app.buttons["День"].tap()
+    XCTAssertTrue(app.descendants(matching: .any)[todayID].exists)
+    XCTAssertFalse(app.descendants(matching: .any)[yesterdayID].exists)
+  }
+
+  func testHistoryResetFiltersIsConditionalAndLocatedAtBottomRight() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history-days"]
+    app.launch()
+    app.tabBars.buttons["История"].tap()
+    let reset = app.buttons["history.resetFilters"]
+    let scroll = app.scrollViews["history.scroll"]
+    XCTAssertTrue(scroll.waitForExistence(timeout: 3))
+    let unfilteredBottom = scroll.frame.maxY
+    XCTAssertFalse(reset.exists)
+
+    app.buttons["Все категории"].tap()
+    app.buttons["Продукты"].tap()
+    XCTAssertTrue(reset.waitForExistence(timeout: 3))
+    XCTAssertTrue(reset.isHittable)
+    XCTAssertGreaterThan(reset.frame.midX, app.frame.midX)
+    XCTAssertGreaterThan(reset.frame.minY, app.frame.height * 0.65)
+    XCTAssertLessThanOrEqual(reset.frame.maxY, app.tabBars.firstMatch.frame.minY - 16)
+    XCTAssertEqual(scroll.frame.maxY, unfilteredBottom, accuracy: 1)
+    XCTAssertFalse(app.navigationBars["История"].buttons["Сбросить фильтры"].exists)
+    reset.tap()
+    XCTAssertFalse(reset.exists)
+    XCTAssertTrue(app.buttons["Все категории"].exists)
+    XCTAssertTrue(app.buttons["Всё время"].exists)
+    XCTAssertEqual(scroll.frame.maxY, unfilteredBottom, accuracy: 1)
+
+    app.buttons["Всё время"].tap()
+    app.buttons["День"].tap()
+    XCTAssertTrue(reset.waitForExistence(timeout: 3))
+    reset.tap()
+    XCTAssertFalse(reset.exists)
+    XCTAssertTrue(app.buttons["Всё время"].exists)
+    app.buttons["Все категории"].tap()
+    app.buttons["Зарплата"].tap()
+    XCTAssertTrue(reset.waitForExistence(timeout: 3))
+  }
+
+  func testHistoryResetClearsFiltersAppliedFromOverview() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-chart-scroll"]
+    app.launch()
+    let category = app.buttons["dashboard.category.expense.0"]
+    XCTAssertTrue(category.waitForExistence(timeout: 3))
+    category.tap()
+    let reset = app.buttons["history.resetFilters"]
+    XCTAssertTrue(reset.waitForExistence(timeout: 3))
+    reset.tap()
+    XCTAssertFalse(reset.exists)
+    XCTAssertTrue(app.buttons["Все категории"].exists)
+    XCTAssertTrue(app.buttons["Всё время"].exists)
+  }
+
+  func testRevealedDeleteClosesAfterTapScrollAndTabChange() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history-days"]
+    app.launch()
+    app.tabBars.buttons["История"].tap()
+    let row = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH 'history.entry.'")
+    ).firstMatch
+    let deleteButton = app.buttons.matching(
+      NSPredicate(format: "identifier BEGINSWITH 'history.delete.'")
+    ).firstMatch
+    XCTAssertTrue(row.waitForExistence(timeout: 3))
+
+    revealDelete(on: row)
+    XCTAssertTrue(deleteButton.waitForExistence(timeout: 3))
+    row.tap()
+    XCTAssertFalse(deleteButton.exists)
+    XCTAssertFalse(app.textFields["amount"].exists)
+
+    revealDelete(on: row)
+    XCTAssertTrue(deleteButton.waitForExistence(timeout: 3))
+    app.tabBars.buttons["Обзор"].tap()
+    app.tabBars.buttons["История"].tap()
+    XCTAssertFalse(deleteButton.exists)
+
+    revealDelete(on: row)
+    XCTAssertTrue(deleteButton.waitForExistence(timeout: 3))
+    app.scrollViews.firstMatch.swipeUp()
+    XCTAssertFalse(deleteButton.exists)
+  }
+
+  private func swipeChartToPreviousPeriod(_ app: XCUIApplication) {
+    let ring = app.buttons["dashboard.ring.toggle"]
+    ring.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+      .press(
+        forDuration: 0.05,
+        thenDragTo: ring.coordinate(
+          withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+  }
+
+  private func weekTitle(containing date: Date) -> String {
+    let calendar = Calendar(identifier: .iso8601)
+    let start = calendar.dateInterval(of: .weekOfYear, for: date)!.start
+    let end = calendar.date(byAdding: .day, value: 6, to: start)!
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "ru_RU")
+    formatter.dateFormat = "dd.MM.yy"
+    return "\(formatter.string(from: start)) – \(formatter.string(from: end))"
   }
 
   private func swipe(_ app: XCUIApplication, from start: CGFloat, to end: CGFloat) {
     let source = app.coordinate(withNormalizedOffset: CGVector(dx: start, dy: 0.55))
     let target = app.coordinate(withNormalizedOffset: CGVector(dx: end, dy: 0.55))
     source.press(forDuration: 0.05, thenDragTo: target)
+  }
+
+  private func selectMonth(_ app: XCUIApplication) {
+    app.buttons["Всё время"].tap()
+    app.buttons["Месяц"].tap()
+  }
+
+  private func revealDelete(on row: XCUIElement) {
+    row.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5))
+      .press(
+        forDuration: 0.05,
+        thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)))
   }
 }

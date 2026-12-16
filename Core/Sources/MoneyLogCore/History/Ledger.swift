@@ -6,7 +6,6 @@ public enum EntryKind: String, Codable, CaseIterable, Identifiable, Sendable {
   public var singular: String { self == .expense ? "Расход" : "Доход" }
   public var plural: String { self == .expense ? "Расходы" : "Доходы" }
 }
-
 public struct EditStamp: Codable, Hashable, Comparable, Sendable {
   public let time: Date
   public let nonce: UUID
@@ -27,7 +26,6 @@ public struct EditStamp: Codable, Hashable, Comparable, Sendable {
     return lhs.nonce.uuidString < rhs.nonce.uuidString
   }
 }
-
 public struct Category: Codable, Hashable, Identifiable, Sendable {
   public let id: String
   public let kind: EntryKind
@@ -39,7 +37,7 @@ public struct Category: Codable, Hashable, Identifiable, Sendable {
 
   public init(
     id: String = UUID().uuidString, kind: EntryKind, name: String, symbol: String,
-    color: String, order: Int = 100
+    color: String = CategoryColorPalette.random(), order: Int = 100
   ) {
     self.id = id
     self.kind = kind
@@ -80,7 +78,6 @@ public struct Category: Codable, Hashable, Identifiable, Sendable {
     }
   }()
 }
-
 public struct Entry: Identifiable, Codable, Hashable, Sendable {
   public let id: String
   public let categoryID: String
@@ -90,7 +87,6 @@ public struct Entry: Identifiable, Codable, Hashable, Sendable {
   public internal(set) var stamp: EditStamp
   public internal(set) var isDeleted: Bool
 }
-
 public struct Ledger: Codable, Equatable, Sendable {
   public internal(set) var currency: String
   public internal(set) var categories: [String: Category]
@@ -126,6 +122,23 @@ public struct Ledger: Codable, Equatable, Sendable {
     }
   }
 
+  public func historyDays(in period: Period, categoryID: String? = nil) -> [HistoryDay] {
+    let entriesByDay = Dictionary(grouping: history(in: period, categoryID: categoryID), by: \.day)
+    return entriesByDay.keys.sorted(by: >).map { day in
+      let entries = entriesByDay[day] ?? []
+      var expense: Decimal = 0
+      var income: Decimal = 0
+      for entry in entries {
+        switch categories[entry.categoryID]?.kind {
+        case .expense: expense += entry.amount
+        case .income: income += entry.amount
+        case nil: break
+        }
+      }
+      return HistoryDay(day: day, entries: entries, expense: expense, income: income)
+    }
+  }
+
   public func latestNavigableDay(today: Day = Day()) -> Day {
     max(today, entries.values.filter { !$0.isDeleted }.map(\.day).max() ?? today)
   }
@@ -144,14 +157,20 @@ public struct Ledger: Codable, Equatable, Sendable {
     }
   }
 }
-
+public struct HistoryDay: Identifiable, Equatable {
+  public let day: Day
+  public let entries: [Entry]
+  public let expense: Decimal
+  public let income: Decimal
+  public var balance: Decimal { income - expense }
+  public var id: Day { day }
+}
 public struct CategoryTotal: Identifiable, Equatable {
   public let category: Category
   public let amount: Decimal
   public let fraction: Decimal
   public var id: String { category.id }
 }
-
 public struct RingSlice: Identifiable, Equatable {
   public let id: String
   public let name: String
@@ -160,7 +179,6 @@ public struct RingSlice: Identifiable, Equatable {
   public let color: String
   public let categoryID: String?
 }
-
 public struct Totals {
   public let expense: Decimal
   public let income: Decimal

@@ -1,13 +1,17 @@
 import MoneyLogCore
+
 import SwiftUI
+
 import UIKit
 
 struct RootView: View {
   @EnvironmentObject var model: AppModel
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var tapIntent = TapIntentGate()
+  @State private var historyNoticeHeight: CGFloat = 0
   @State private var tab = 0
   @State private var homePeriod = Period()
-  @State private var historyPeriod = Period()
+  @State private var historyPeriod = Period(.all)
   @State private var filter: String?
   @State private var scrollID: String?
   @State private var search = ""
@@ -15,6 +19,7 @@ struct RootView: View {
   @State private var lastID: String?
   @State private var chartFrame: CGRect = .zero
   @State private var pageDrag: CGFloat = 0
+  @State private var pageSwipeStart: Int?
   var body: some View {
     Group {
       if let snapshot = model.snapshot {
@@ -26,40 +31,68 @@ struct RootView: View {
                 Dashboard(
                   snapshot: snapshot, period: $homePeriod,
                   openCategory: { category in
+                    guard tapIntent.allowsActivation else { return }
                     historyPeriod = homePeriod
                     filter = category
                     scrollID = nil
                     switchTab(to: 1)
-                  }, lastID: lastID, openEntry: { draft = $0 },
+                  }, lastID: lastID,
+                  openEntry: {
+                    if tapIntent.allowsActivation { draft = $0 }
+                  },
                   reportChartFrame: { chartFrame = $0 })
               }
               .frame(width: geometry.size.width, height: pageHeight)
               .accessibilityHidden(tab != 0)
+              .allowsHitTesting(tab == 0)
               NavigationStack {
                 HistoryView(
                   snapshot: snapshot, period: $historyPeriod, filter: $filter, scrollID: $scrollID,
-                  openEntry: { draft = $0 })
+                  isActive: tab == 1,
+                  openEntry: { if tapIntent.allowsActivation { draft = $0 } },
+                  reportNoticeHeight: { historyNoticeHeight = $0 })
               }
               .frame(width: geometry.size.width, height: pageHeight)
               .accessibilityHidden(tab != 1)
+              .allowsHitTesting(tab == 1)
               NavigationStack { SettingsView(snapshot: snapshot) }
                 .frame(width: geometry.size.width, height: pageHeight)
                 .accessibilityHidden(tab != 2)
+                .allowsHitTesting(tab == 2)
             }
             .frame(width: geometry.size.width * 3, alignment: .leading)
             .offset(x: -CGFloat(tab) * geometry.size.width + pageDrag)
             .frame(width: geometry.size.width, height: pageHeight, alignment: .leading)
-            .clipped()
-            .simultaneousGesture(
-              DragGesture(minimumDistance: 12, coordinateSpace: .global)
-                .onChanged { value in
-                  if canSwipeTabs(value, width: geometry.size.width) {
-                    pageDrag = value.translation.width
-                  }
+            .overlay(alignment: .bottomTrailing) {
+              if historyPeriod.unit != .all || filter != nil {
+                HistoryResetButton {
+                  historyPeriod = Period(.all)
+                  filter = nil
+                  scrollID = nil
                 }
-                .onEnded { value in
-                  endTabSwipe(value, width: geometry.size.width)
-                })
+                .padding(.trailing, 20)
+                .padding(.bottom, 24 + historyNoticeHeight)
+                .offset(x: CGFloat(1 - tab) * geometry.size.width + pageDrag)
+                .allowsHitTesting(tab == 1)
+                .accessibilityHidden(tab != 1)
+              }
+            }
+            .clipped()
+            .scrollFriendlySwipe(
+              onWindow: true,
+              shouldBegin: { canSwipeTabs($0, width: geometry.size.width) },
+              onChanged: {
+                tapIntent.rejectSwipe()
+                if pageSwipeStart == nil { pageSwipeStart = tab }
+                pageDrag = $0.translation.width
+              },
+              onEnded: { endTabSwipe($0, width: geometry.size.width) },
+              onCancelled: {
+                withAnimation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.88)) {
+                  pageDrag = 0
+                  pageSwipeStart = nil
+                }
+              })
             SystemTabBar(selection: tab, select: { switchTab(to: $0) })
               .frame(height: 49)
               .background(Color(uiColor: .systemBackground).ignoresSafeArea(edges: .bottom))
@@ -76,9 +109,11 @@ struct RootView: View {
         }
       }
     }
+    .environment(\.tapIntent, tapIntent)
+    .background(TapIntentTracking(gate: tapIntent))
   }
 
-  private func canSwipeTabs(_ value: DragGesture.Value, width: CGFloat) -> Bool {
+  private func canSwipeTabs(_ value: HorizontalSwipeValue, width: CGFloat) -> Bool {
     let horizontal = value.translation.width
     guard abs(horizontal) > abs(value.translation.height) * 1.5 else { return false }
     if tab == 0 && chartFrame.contains(value.startLocation) { return false }
@@ -87,13 +122,16 @@ struct RootView: View {
     return true
   }
 
-  private func endTabSwipe(_ value: DragGesture.Value, width: CGFloat) {
+  private func endTabSwipe(_ value: HorizontalSwipeValue, width: CGFloat) {
+    let start = pageSwipeStart ?? tab
+    let candidate = start + (value.translation.width < 0 ? 1 : -1)
     let destination =
-      canSwipeTabs(value, width: width) && abs(value.translation.width) > width * 0.22
-      ? tab + (value.translation.width < 0 ? 1 : -1) : tab
+      abs(value.translation.width) > width * 0.22 && (0...2).contains(candidate)
+      ? candidate : start
     withAnimation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.88)) {
       tab = destination
       pageDrag = 0
+      pageSwipeStart = nil
     }
   }
 
@@ -101,15 +139,19 @@ struct RootView: View {
     guard tab != index else { return }
     withAnimation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.88)) {
       tab = index
+      pageDrag = 0
+      pageSwipeStart = nil
     }
   }
 }
-
 private struct SystemTabBar: UIViewRepresentable {
+  @Environment(\.tapIntent) private var tapIntent
   let selection: Int
   let select: (Int) -> Void
 
-  func makeCoordinator() -> Coordinator { Coordinator(select: select) }
+  func makeCoordinator() -> Coordinator {
+    Coordinator(selection: selection, gate: tapIntent, select: select)
+  }
 
   func makeUIView(context: Context) -> UITabBar {
     let bar = UITabBar()
@@ -125,24 +167,37 @@ private struct SystemTabBar: UIViewRepresentable {
 
   func updateUIView(_ bar: UITabBar, context: Context) {
     context.coordinator.select = select
+    context.coordinator.selection = selection
+    context.coordinator.gate = tapIntent
     bar.selectedItem = bar.items?.first { $0.tag == selection }
   }
 
   final class Coordinator: NSObject, UITabBarDelegate {
     var select: (Int) -> Void
-    init(select: @escaping (Int) -> Void) { self.select = select }
-    func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) { select(item.tag) }
+    var selection: Int
+    var gate: TapIntentGate
+    init(selection: Int, gate: TapIntentGate, select: @escaping (Int) -> Void) {
+      self.selection = selection
+      self.gate = gate
+      self.select = select
+    }
+    func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
+      guard gate.allowsActivation else {
+        tabBar.selectedItem = tabBar.items?.first { $0.tag == selection }
+        return
+      }
+      select(item.tag)
+    }
   }
 }
-
 struct CurrencySelectionView: View {
   @Binding var search: String
   var cancel: (() -> Void)? = nil
   let select: (String) -> Void
 
   private let quickCodes = ["RUB", "USD", "EUR"]
-  private let green = Color(hex: "019563")
-  private let greenInk = Color(hex: "006E49")
+  private let green = AppPalette.brand
+  private let greenInk = AppPalette.ink
   private let card = Color.white
 
   private var matches: [String] {
@@ -250,7 +305,7 @@ struct CurrencySelectionView: View {
       }
       .scrollDismissesKeyboard(.interactively)
     }
-    .background(green.ignoresSafeArea())
+    .background(greenInk.ignoresSafeArea())
     .tint(greenInk)
     .safeAreaInset(edge: .bottom, spacing: 0) {
       searchField
@@ -319,7 +374,6 @@ struct CurrencySelectionView: View {
     Money.displayLocale.localizedString(forCurrencyCode: code) ?? code
   }
 }
-
 private struct CurrencySearchGlass: ViewModifier {
   @ViewBuilder func body(content: Content) -> some View {
     if #available(iOS 26, *) {
@@ -330,7 +384,6 @@ private struct CurrencySearchGlass: ViewModifier {
     }
   }
 }
-
 private struct CurrencyPressStyle: ButtonStyle {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
