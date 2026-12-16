@@ -2,7 +2,9 @@ import SwiftUI
 import UIKit
 
 enum AppTypography {
-  static let family = "Manrope-ExtraBold"
+  static let bodyFamily = "Manrope-Medium"
+  static let emphasisFamily = "Manrope-SemiBold"
+  static let displayFamily = "Manrope-ExtraBold"
 
   static func font(_ style: Font.TextStyle) -> Font {
     let size: CGFloat
@@ -19,17 +21,23 @@ enum AppTypography {
     case .caption2: size = 11
     default: size = 17
     }
+    let family: String
+    switch style {
+    case .largeTitle, .title, .title2, .title3: family = displayFamily
+    case .headline: family = emphasisFamily
+    default: family = bodyFamily
+    }
     return .custom(family, size: size, relativeTo: style)
   }
 
   static func size(_ size: CGFloat, relativeTo style: Font.TextStyle) -> Font {
-    .custom(family, size: size, relativeTo: style)
+    .custom(displayFamily, size: size, relativeTo: style)
   }
 
   static func configureUIKit() {
-    guard let body = UIFont(name: family, size: 17),
-      let largeTitle = UIFont(name: family, size: 34),
-      let tab = UIFont(name: family, size: 10)
+    guard let body = UIFont(name: bodyFamily, size: 17),
+      let largeTitle = UIFont(name: displayFamily, size: 34),
+      let tab = UIFont(name: bodyFamily, size: 10)
     else { return }
     UINavigationBar.appearance().titleTextAttributes = [.font: body]
     UINavigationBar.appearance().largeTitleTextAttributes = [.font: largeTitle]

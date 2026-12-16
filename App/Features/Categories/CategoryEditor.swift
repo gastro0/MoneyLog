@@ -1,5 +1,7 @@
 import MoneyLogCore
+
 import SwiftUI
+
 import struct MoneyLogCore.Category
 
 struct CategoryEditor: View {
@@ -8,10 +10,10 @@ struct CategoryEditor: View {
   var recordTitle: String?
   var record: ((Category) -> Void)?
   let save: (Category) -> Void
+  @EnvironmentObject private var model: AppModel
   @Environment(\.dismiss) var dismiss
   @State private var name = ""
   @State private var symbol: String
-  @State private var color: Color
 
   init(
     kind: EntryKind, existing: Category? = nil, recordTitle: String? = nil,
@@ -23,7 +25,6 @@ struct CategoryEditor: View {
     self.record = record
     self.save = save
     _symbol = State(initialValue: kind == .expense ? "basket.fill" : "creditcard.fill")
-    _color = State(initialValue: Color(hex: kind == .expense ? "D66152" : "019563"))
   }
 
   var body: some View {
@@ -36,18 +37,18 @@ struct CategoryEditor: View {
             Image(systemName: icon).tag(icon)
           }
         }
-        ColorPicker("Цвет", selection: $color, supportsOpacity: false)
-        Button("Сохранить категорию") {
-          save(category())
-        }
-        .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        .accessibilityIdentifier("category.save")
         if let recordTitle, let record {
           Button(recordTitle) {
             record(category())
           }
           .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           .accessibilityIdentifier("category.record")
+        } else {
+          Button("Сохранить категорию") {
+            save(category())
+          }
+          .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          .accessibilityIdentifier("category.save")
         }
       }.navigationTitle("Категория")
         .toolbar { Button("Отмена") { dismiss() } }
@@ -55,22 +56,17 @@ struct CategoryEditor: View {
           if let existing {
             name = existing.name
             symbol = existing.symbol
-            color = Color(hex: existing.color)
           }
         }
     }
   }
 
   private func category() -> Category {
-    var red: CGFloat = 0
-    var green: CGFloat = 0
-    var blue: CGFloat = 0
-    var alpha: CGFloat = 0
-    UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
-    let hex = String(
-      format: "%02X%02X%02X", Int(red * 255), Int(green * 255), Int(blue * 255))
+    let usedColors = Set(model.snapshot?.ledger.categories.values.map(\.color) ?? [])
     return Category(
       id: existing?.id ?? UUID().uuidString, kind: kind, name: name,
-      symbol: symbol, color: hex, order: existing?.order ?? 100)
+      symbol: symbol,
+      color: existing?.color ?? CategoryColorPalette.random(excluding: usedColors),
+      order: existing?.order ?? 100)
   }
 }

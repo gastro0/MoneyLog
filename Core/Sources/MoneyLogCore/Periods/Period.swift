@@ -1,5 +1,7 @@
 import Foundation
 
+/// A purchase belongs to a civil day even if the device later changes time zone.
+
 extension Calendar {
   public static var ledger: Calendar {
     var calendar = Calendar(identifier: .gregorian)
@@ -10,8 +12,6 @@ extension Calendar {
     return calendar
   }
 }
-
-/// A purchase belongs to a civil day even if the device later changes time zone.
 public struct Day: Hashable, Codable, Comparable, Sendable {
   public let year: Int
   public let month: Int
@@ -56,7 +56,6 @@ public struct Day: Hashable, Codable, Comparable, Sendable {
     return formatter.string(from: date)
   }
 }
-
 public enum PeriodUnit: String, CaseIterable, Identifiable, Sendable {
   case day = "День"
   case week = "Неделя"
@@ -66,7 +65,6 @@ public enum PeriodUnit: String, CaseIterable, Identifiable, Sendable {
   case custom = "Интервал"
   public var id: Self { self }
 }
-
 public struct Period: Equatable, Sendable {
   public var unit: PeriodUnit
   public var anchor: Day
@@ -111,6 +109,13 @@ public struct Period: Equatable, Sendable {
     case .all, .custom: return self
     }
     return Period(unit, anchor: (bounds?.lowerBound ?? anchor).adding(component, count))
+  }
+
+  public func shifted(_ count: Int, through latestDay: Day) -> Period {
+    let next = shifted(count)
+    guard count > 0 else { return next }
+    guard let start = next.bounds?.lowerBound, start <= latestDay else { return self }
+    return next
   }
 
   public func canAdvance(through latestDay: Day) -> Bool {

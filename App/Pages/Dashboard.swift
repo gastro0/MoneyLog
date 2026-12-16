@@ -1,9 +1,13 @@
 import Charts
+
 import MoneyLogCore
+
 import SwiftUI
+
 import UIKit
 
 struct Dashboard: View {
+  @Environment(\.tapIntent) private var tapIntent
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let snapshot: HistorySnapshot
   @Binding var period: Period
@@ -11,7 +15,6 @@ struct Dashboard: View {
   @State private var kind = EntryKind.expense
   @State private var bars = false
   @State private var selectedAngle: Double?
-  @State private var suppressTapUntil = Date.distantPast
   let lastID: String?
   let openEntry: (EntryDraft) -> Void
   let reportChartFrame: (CGRect) -> Void
@@ -37,7 +40,7 @@ struct Dashboard: View {
             }
             Spacer()
             Image(systemName: bars ? "chart.bar.xaxis" : "chart.donut.fill")
-              .foregroundStyle(Color(hex: "019563"))
+              .foregroundStyle(AppPalette.accent)
           }
           if bars {
             Chart(rows) { row in
@@ -71,15 +74,16 @@ struct Dashboard: View {
               }
           }
         }
-        .simultaneousGesture(
-          DragGesture(minimumDistance: 12, coordinateSpace: .global)
-            .onChanged { value in
-              if isHorizontal(value) { suppressTapUntil = Date().addingTimeInterval(0.3) }
-            }
-            .onEnded { value in
-              guard isHorizontal(value), abs(value.translation.width) > 75 else { return }
-              moveChartMonth(value.translation.width < 0 ? 1 : -1)
-            })
+        .scrollFriendlySwipe(
+          onChanged: { _ in tapIntent.rejectSwipe() },
+          onEnded: { value in
+            tapIntent.rejectSwipe()
+            guard abs(value.translation.width) > 75 else { return }
+            moveChartPeriod(value.translation.width < 0 ? 1 : -1)
+          },
+          onVerticalScroll: {
+            tapIntent.rejectSwipe()
+          })
 
         if rows.isEmpty {
           Text(period.emptyMessage(for: kind))
@@ -90,7 +94,7 @@ struct Dashboard: View {
           VStack(spacing: 8) {
             ForEach(rows) { row in
               Button {
-                if Date() >= suppressTapUntil { openCategory(row.id) }
+                if tapIntent.allowsActivation { openCategory(row.id) }
               } label: {
                 HStack(spacing: 12) {
                   Image(systemName: row.category.symbol)
@@ -122,13 +126,13 @@ struct Dashboard: View {
             }
           }
           .padding(.horizontal, 16)
-          .simultaneousGesture(
-            DragGesture(minimumDistance: 12).onChanged { value in
-              if isHorizontal(value) { suppressTapUntil = Date().addingTimeInterval(0.3) }
-            })
+          .scrollFriendlySwipe(
+            shouldBegin: { _ in false },
+            onVerticalScroll: { tapIntent.rejectSwipe() })
         }
         if let lastID, let entry = snapshot.ledger.entries[lastID], !entry.isDeleted {
           Button("Изменить последнюю запись") {
+            guard tapIntent.allowsActivation else { return }
             openEntry(EntryDraft(snapshot: snapshot, entry: entry))
           }
           .padding()
@@ -136,10 +140,13 @@ struct Dashboard: View {
       }
       .padding(.bottom, 12)
     }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .accessibilityIdentifier("dashboard.scroll")
     .background(Color(uiColor: .systemGroupedBackground))
     .navigationTitle("MoneyLog")
     .toolbar {
       Button {
+        guard tapIntent.allowsActivation else { return }
         bars.toggle()
         selectedAngle = nil
       } label: {
@@ -154,7 +161,7 @@ struct Dashboard: View {
       HStack {
         ForEach(EntryKind.allCases) { type in
           ActionButton(kind: type) {
-            openEntry(EntryDraft(snapshot: snapshot, kind: type, period: period))
+            openEntry(EntryDraft(snapshot: snapshot, kind: type))
           }
         }
       }.padding()
@@ -165,7 +172,7 @@ struct Dashboard: View {
     ZStack {
       if slices.isEmpty {
         Circle()
-          .stroke(Color(hex: "019563").opacity(0.13), lineWidth: 32)
+          .stroke(AppPalette.accent.opacity(0.13), lineWidth: 32)
           .padding(14)
       } else {
         Chart(slices) { slice in
@@ -181,16 +188,18 @@ struct Dashboard: View {
         .chartLegend(.hidden)
         .chartOverlay { proxy in
           GeometryReader { geometry in
-            ChartSelectionSurface(
-              select: { location in
-                guard let plotAnchor = proxy.plotFrame else { return }
-                let plot = geometry[plotAnchor]
-                guard plot.contains(location) else { return }
-                let point = CGPoint(x: location.x - plot.minX, y: location.y - plot.minY)
-                selectedAngle = proxy.value(atAngle: proxy.angle(at: point), as: Double.self)
-              },
-              clear: { selectedAngle = nil }
-            )
+            if let plotAnchor = proxy.plotFrame {
+              ChartSelectionSurface(
+                plotFrame: geometry[plotAnchor],
+                select: { location in
+                  let plot = geometry[plotAnchor]
+                  guard plot.contains(location) else { return }
+                  let point = CGPoint(x: location.x - plot.minX, y: location.y - plot.minY)
+                  selectedAngle = proxy.value(atAngle: proxy.angle(at: point), as: Double.self)
+                },
+                clear: { selectedAngle = nil }
+              )
+            }
           }
         }
         .animation(
@@ -217,13 +226,13 @@ struct Dashboard: View {
               "\(selected.name) · \(selected.fraction.formatted(.percent.precision(.fractionLength(0))))"
             )
             .font(AppTypography.font(.caption2))
-            .foregroundStyle(Color(hex: selected.color))
+            .foregroundStyle(.primary)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
           }
           Image(systemName: "arrow.left.arrow.right")
             .font(.caption.weight(.semibold))
-            .foregroundStyle(Color(hex: "019563"))
+            .foregroundStyle(AppPalette.accent)
         }
         .frame(width: 145, height: 145)
         .contentShape(Circle())
@@ -248,38 +257,34 @@ struct Dashboard: View {
   }
 
   private func switchKind() {
-    guard Date() >= suppressTapUntil else { return }
+    guard tapIntent.allowsActivation else { return }
     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
       kind = kind == .expense ? .income : .expense
     }
   }
 
-  private func isHorizontal(_ value: DragGesture.Value) -> Bool {
-    abs(value.translation.width) > abs(value.translation.height) * 1.5
-  }
-
-  private func moveChartMonth(_ step: Int) {
-    let month = Period(.month, anchor: period.anchor)
-    if step > 0 && !month.canAdvance(through: snapshot.ledger.latestNavigableDay()) { return }
-    let next = month.shifted(step)
+  private func moveChartPeriod(_ step: Int) {
+    let next = period.shifted(step, through: snapshot.ledger.latestNavigableDay())
+    guard next != period else { return }
     withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.28)) {
       period = next
     }
   }
 }
-
 private struct ChartSelectionSurface: UIViewRepresentable {
+  let plotFrame: CGRect
   let select: (CGPoint) -> Void
   let clear: () -> Void
 
   func makeCoordinator() -> Coordinator { Coordinator(select: select, clear: clear) }
 
   func makeUIView(context: Context) -> UIView {
-    let view = UIView()
+    let view = RingHitView()
     view.backgroundColor = .clear
-    let hold = UILongPressGestureRecognizer(
+    let hold = ChartHoldGestureRecognizer(
       target: context.coordinator, action: #selector(Coordinator.hold(_:)))
     hold.minimumPressDuration = 0.3
+    hold.allowableMovement = .greatestFiniteMagnitude
     hold.cancelsTouchesInView = false
     hold.delegate = context.coordinator
     view.addGestureRecognizer(hold)
@@ -287,11 +292,18 @@ private struct ChartSelectionSurface: UIViewRepresentable {
   }
 
   func updateUIView(_ view: UIView, context: Context) {
+    (view as? RingHitView)?.plotFrame = plotFrame
     context.coordinator.select = select
     context.coordinator.clear = clear
   }
 
+  static func dismantleUIView(_ view: UIView, coordinator: Coordinator) {
+    coordinator.finishInspection()
+  }
+
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    private weak var lockedScrollView: UIScrollView?
+    private var scrollWasEnabled = true
     var select: (CGPoint) -> Void
     var clear: () -> Void
 
@@ -302,18 +314,79 @@ private struct ChartSelectionSurface: UIViewRepresentable {
 
     @objc func hold(_ gesture: UILongPressGestureRecognizer) {
       switch gesture.state {
-      case .began, .changed:
+      case .began:
+        var ancestor = gesture.view?.superview
+        while let view = ancestor {
+          if let scrollView = view as? UIScrollView {
+            scrollWasEnabled = scrollView.isScrollEnabled
+            lockedScrollView = scrollView
+            scrollView.isScrollEnabled = false
+            break
+          }
+          ancestor = view.superview
+        }
+        select(gesture.location(in: gesture.view))
+      case .changed:
         select(gesture.location(in: gesture.view))
       case .ended, .cancelled, .failed:
-        clear()
+        finishInspection()
       default:
         break
       }
+    }
+
+    func finishInspection() {
+      lockedScrollView?.isScrollEnabled = scrollWasEnabled
+      lockedScrollView = nil
+      clear()
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+      var ancestor = gestureRecognizer.view?.superview
+      while let view = ancestor {
+        if let scrollView = view as? UIScrollView {
+          let state = scrollView.panGestureRecognizer.state
+          return state != .began && state != .changed
+        }
+        ancestor = view.superview
+      }
+      return true
     }
 
     func gestureRecognizer(
       _ gestureRecognizer: UIGestureRecognizer,
       shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
     ) -> Bool { true }
+  }
+}
+private final class RingHitView: UIView {
+  var plotFrame: CGRect = .zero
+
+  override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+    guard plotFrame.width > 0, plotFrame.height > 0 else { return false }
+    let radius = min(plotFrame.width, plotFrame.height) / 2
+    let distance = hypot(point.x - plotFrame.midX, point.y - plotFrame.midY)
+    return distance >= radius * 0.58 && distance <= radius
+  }
+}
+private final class ChartHoldGestureRecognizer: UILongPressGestureRecognizer {
+  private var start: CGPoint = .zero
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    if let touch = touches.first, let view { start = touch.location(in: view) }
+    super.touchesBegan(touches, with: event)
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    if let touch = touches.first, let view {
+      let point = touch.location(in: view)
+      // Movement before recognition belongs to scrolling. Once holding starts,
+      // allow inspection in every direction until the finger is released.
+      if state == .possible && hypot(point.x - start.x, point.y - start.y) > 10 {
+        state = .failed
+        return
+      }
+    }
+    super.touchesMoved(touches, with: event)
   }
 }

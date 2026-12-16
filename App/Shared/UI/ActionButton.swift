@@ -1,16 +1,20 @@
 import MoneyLogCore
+
 import SwiftUI
 
 struct ActionButton: View {
+  @Environment(\.tapIntent) private var tapIntent
   let kind: EntryKind
   let action: () -> Void
 
   private var color: Color {
-    kind == .expense ? Color(hex: "D66152") : Color(hex: "019563")
+    kind == .expense ? AppPalette.expense : AppPalette.ink
   }
 
   var body: some View {
-    Button(action: action) {
+    Button {
+      if tapIntent.allowsActivation { action() }
+    } label: {
       Image(systemName: kind == .expense ? "minus" : "plus")
         .font(.system(size: 25, weight: .semibold, design: .rounded))
         .foregroundStyle(.white)
@@ -18,7 +22,7 @@ struct ActionButton: View {
         .frame(height: 68)
         .background(
           LinearGradient(
-            colors: [color, color.opacity(0.82)],
+            colors: [color, color.opacity(0.94)],
             startPoint: .topLeading, endPoint: .bottomTrailing),
           in: Capsule()
         )
@@ -30,7 +34,6 @@ struct ActionButton: View {
     .accessibilityIdentifier("entry.add.\(kind.rawValue)")
   }
 }
-
 private struct AddActionButtonStyle: ButtonStyle {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

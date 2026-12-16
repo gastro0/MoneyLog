@@ -1,4 +1,5 @@
 import MoneyLogCore
+
 import SwiftUI
 
 struct PeriodControl: View {
@@ -7,28 +8,40 @@ struct PeriodControl: View {
   var body: some View {
     VStack {
       HStack {
-        Button {
-          period = period.shifted(-1)
-        } label: {
-          Image(systemName: "chevron.left")
+        if period.unit == .all || period.unit == .custom {
+          Color.clear.frame(width: 44, height: 44)
+        } else {
+          Button {
+            period = period.shifted(-1, through: latestDay)
+          } label: {
+            Image(systemName: "chevron.left")
+              .frame(width: 44, height: 44)
+          }
+          .accessibilityLabel("Предыдущий период")
         }
-        .accessibilityLabel("Предыдущий период")
         Spacer()
         Menu {
           ForEach(PeriodUnit.allCases) { unit in
-            Button(unit.rawValue) { period.unit = unit }
+            Button(unit.rawValue) { period = Period(unit) }
           }
         } label: {
           Text(period.title).font(AppTypography.font(.headline))
         }
+        .accessibilityIdentifier("period.select")
+        .accessibilityValue(period.unit.rawValue)
         Spacer()
-        Button {
-          period = period.shifted(1)
-        } label: {
-          Image(systemName: "chevron.right")
+        if period.unit == .all || period.unit == .custom {
+          Color.clear.frame(width: 44, height: 44)
+        } else {
+          Button {
+            period = period.shifted(1, through: latestDay)
+          } label: {
+            Image(systemName: "chevron.right")
+              .frame(width: 44, height: 44)
+          }
+          .accessibilityLabel("Следующий период")
+          .disabled(!period.canAdvance(through: latestDay))
         }
-        .accessibilityLabel("Следующий период")
-        .disabled(!period.canAdvance(through: latestDay))
       }
       if period.unit == .custom {
         DatePicker(
