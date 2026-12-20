@@ -544,6 +544,7 @@ final class EntryFlowTests: XCTestCase {
       }
       start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -100)))
       XCTAssertLessThan(heading.frame.minY, initialY - 35, area)
+      XCTAssertFalse(app.scrollViews["dashboard.scroll"].scrollBars.firstMatch.exists, area)
       XCTAssertTrue(app.navigationBars["MoneyLog"].isHittable, area)
       XCTAssertFalse(app.buttons["entry.chooseCategory"].exists, area)
       app.terminate()
@@ -579,6 +580,7 @@ final class EntryFlowTests: XCTestCase {
       start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -100)))
       XCTAssertTrue(row.isHittable, area)
       XCTAssertLessThan(row.frame.minY, initialY - 35, area)
+      XCTAssertFalse(app.scrollViews["history.scroll"].scrollBars.firstMatch.exists, area)
       XCTAssertTrue(app.navigationBars["История"].isHittable, area)
       XCTAssertFalse(app.buttons["entry.chooseCategory"].exists, area)
       XCTAssertFalse(app.buttons["Удалить"].exists, area)

@@ -11,6 +11,7 @@ struct MoneyLogApp: App {
   var body: some Scene {
     WindowGroup {
       RootView()
+        .scrollIndicators(.never)
         .onAppear { notifications.model = model }
         .task(id: model.snapshot != nil) {
           if model.snapshot != nil { UIApplication.shared.registerForRemoteNotifications() }
