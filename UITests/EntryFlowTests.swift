@@ -126,8 +126,12 @@ final class EntryFlowTests: XCTestCase {
     app.buttons["entry.add.expense"].tap()
     XCTAssertTrue(app.buttons["entry.chooseCategory"].waitForExistence(timeout: 3))
     XCTAssertFalse(app.buttons["entry.chooseCategory"].isEnabled)
-    tapKeys(app, ["1", "8", "0", "0", "÷", "3", "="])
-    XCTAssertTrue(app.staticTexts["calculator.expression"].label.contains("1800 ÷ 3"))
+    tapKeys(app, ["1", "8", "0", "0", "÷", "3", "0"])
+    let amount = app.staticTexts["calculator.amount"]
+    XCTAssertEqual(amount.label.filter(\.isNumber), "60")
+    tapKeys(app, ["⌫"])
+    XCTAssertEqual(app.staticTexts["calculator.expression"].label, "1800 ÷ 3")
+    XCTAssertEqual(amount.label.filter(\.isNumber), "600")
     app.buttons["entry.chooseCategory"].tap()
     app.buttons["category.expense.1"].tap()
     XCTAssertTrue(app.buttons["Изменить последнюю запись"].waitForExistence(timeout: 3))
@@ -667,6 +671,42 @@ final class EntryFlowTests: XCTestCase {
     }
     tappableRow.tap()
     XCTAssertTrue(app.buttons["entry.chooseCategory"].waitForExistence(timeout: 3))
+  }
+
+  func testCalculatorLayoutAndClearKeyResetTheInput() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history-days"]
+    app.launch()
+    app.buttons["entry.add.income"].tap()
+
+    let actionKeys = ["⌫", "+", "−", "÷", "×"].map { app.buttons["calculator.key.\($0)"] }
+    guard let backspace = actionKeys.first, backspace.waitForExistence(timeout: 3) else {
+      return XCTFail("Calculator keypad did not appear")
+    }
+    XCTAssertFalse(app.buttons["calculator.key.="].exists)
+    let clear = app.buttons["calculator.key.C"]
+    XCTAssertTrue(clear.isHittable)
+    XCTAssertEqual(clear.frame.midY, backspace.frame.midY, accuracy: 1)
+    XCTAssertEqual(clear.frame.midX, app.buttons["calculator.key.9"].frame.midX, accuracy: 1)
+    for key in actionKeys {
+      XCTAssertTrue(key.isHittable)
+      XCTAssertEqual(key.frame.midX, backspace.frame.midX, accuracy: 1)
+    }
+    for (above, below) in zip(actionKeys, actionKeys.dropFirst()) {
+      XCTAssertLessThanOrEqual(above.frame.maxY, below.frame.minY)
+    }
+
+    let amount = app.staticTexts["calculator.amount"]
+    let chooseCategory = app.buttons["entry.chooseCategory"]
+    tapKeys(app, ["1", "2", "+", "3"])
+    XCTAssertEqual(amount.label.filter(\.isNumber), "15")
+    XCTAssertTrue(chooseCategory.isEnabled)
+    clear.tap()
+    XCTAssertEqual(amount.label.filter(\.isNumber), "0")
+    XCTAssertFalse(chooseCategory.isEnabled)
+    tapKeys(app, ["7"])
+    XCTAssertEqual(amount.label.filter(\.isNumber), "7")
+    XCTAssertTrue(chooseCategory.isEnabled)
   }
 
   func testCalculatorKeepsAmountWhenAddingNote() {

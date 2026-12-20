@@ -7,6 +7,7 @@ import struct MoneyLogCore.Category
 struct EntryEditor: View {
   @EnvironmentObject private var model: AppModel
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.colorScheme) private var colorScheme
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let draft: EntryDraft
   let saved: (String) -> Void
@@ -199,7 +200,13 @@ struct EntryEditor: View {
   private func keypad(width: CGFloat, keyHeight: CGFloat) -> some View {
     let keyWidth = (width - keySpacing * 3) / 4
     return VStack(spacing: keySpacing) {
-      ForEach([["C", "⌫", "÷", "×"], ["7", "8", "9", "−"], ["4", "5", "6", "+"]], id: \.self) {
+      HStack(spacing: keySpacing) {
+        Spacer(minLength: 0)
+        keyButton("C", width: keyWidth, height: keyHeight)
+        keyButton("⌫", width: keyWidth, height: keyHeight)
+      }
+      .frame(width: width)
+      ForEach([["7", "8", "9", "+"], ["4", "5", "6", "−"], ["1", "2", "3", "÷"]], id: \.self) {
         row in
         HStack(spacing: keySpacing) {
           ForEach(row, id: \.self) { key in
@@ -208,24 +215,30 @@ struct EntryEditor: View {
         }
       }
       HStack(spacing: keySpacing) {
-        VStack(spacing: keySpacing) {
-          HStack(spacing: keySpacing) {
-            ForEach(["1", "2", "3"], id: \.self) { key in
-              keyButton(key, width: keyWidth, height: keyHeight)
-            }
-          }
-          HStack(spacing: keySpacing) {
-            keyButton("0", width: keyWidth * 2 + keySpacing, height: keyHeight)
-            keyButton(",", width: keyWidth, height: keyHeight)
-          }
-        }
-        keyButton("=", width: keyWidth, height: keyHeight * 2 + keySpacing)
+        keyButton("0", width: keyWidth * 2 + keySpacing, height: keyHeight)
+        keyButton(",", width: keyWidth, height: keyHeight)
+        keyButton("×", width: keyWidth, height: keyHeight)
       }
     }
   }
 
   private func keyButton(_ key: String, width: CGFloat, height: CGFloat) -> some View {
-    let isOperator = ["÷", "×", "−", "+", "="].contains(key)
+    let fill: Color
+    let label: String
+    switch key {
+    case "C":
+      fill = AppPalette.expense
+      label = "Очистить"
+    case "⌫":
+      fill = Color(uiColor: .secondarySystemBackground)
+      label = "Удалить символ"
+    case "÷", "×", "−", "+":
+      fill = Color(hex: colorScheme == .dark ? "3B3B40" : "F1F1F4")
+      label = key
+    default:
+      fill = Color(uiColor: .secondarySystemBackground)
+      label = key
+    }
     return Button {
       UISelectionFeedbackGenerator().selectionChanged()
       do {
@@ -240,17 +253,13 @@ struct EntryEditor: View {
       Group {
         if key == "⌫" { Image(systemName: "delete.left") } else { Text(key) }
       }
-      .font(.system(size: key == "C" ? 19 : 25, weight: .medium, design: .rounded))
-      .foregroundStyle(.primary)
+      .font(.system(size: 25, weight: .medium, design: .rounded))
+      .foregroundStyle(key == "C" ? Color.white : .primary)
       .frame(width: width, height: height)
-      .background(
-        Color(uiColor: isOperator ? .tertiarySystemFill : .secondarySystemBackground),
-        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+      .background(fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
     .buttonStyle(CalculatorKeyStyle())
-    .accessibilityLabel(
-      key == "C" ? "Очистить" : key == "⌫" ? "Удалить символ" : key == "=" ? "Равно" : key
-    )
+    .accessibilityLabel(label)
     .accessibilityIdentifier("calculator.key.\(key)")
   }
 
@@ -332,7 +341,6 @@ struct EntryEditor: View {
     }
   }
 }
-
 private struct CalculatorKeyStyle: ButtonStyle {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

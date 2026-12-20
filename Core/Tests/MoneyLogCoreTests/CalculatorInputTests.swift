@@ -18,6 +18,19 @@ final class CalculatorInputTests: XCTestCase {
     XCTAssertNil(input.completedExpression)
   }
 
+  func testBackspaceEditsOperandAndRecalculatesLiveAmount() throws {
+    var input = CalculatorInput()
+    for key in ["1", "2", "+", "3", "4"] {
+      try input.press(key, currency: "RUB")
+    }
+    XCTAssertEqual(input.preview(currency: "RUB"), Money.text(46, currency: "RUB"))
+
+    try input.press("⌫", currency: "RUB")
+    XCTAssertEqual(input.expression, "12 + 3")
+    XCTAssertEqual(input.preview(currency: "RUB"), Money.text(15, currency: "RUB"))
+    XCTAssertEqual(try input.amount(currency: "RUB"), 15)
+  }
+
   func testDecimalDeleteOperatorReplacementAndClear() throws {
     var input = CalculatorInput()
     for key in ["0", ",", "5", ",", "+", "−", "2"] {
