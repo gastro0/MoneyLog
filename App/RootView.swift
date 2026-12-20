@@ -1,20 +1,19 @@
 import MoneyLogCore
-
 import SwiftUI
-
 import UIKit
 
 struct RootView: View {
   @EnvironmentObject var model: AppModel
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var tapIntent = TapIntentGate()
-  @State private var historyNoticeHeight: CGFloat = 0
+  @Environment(\.scenePhase) private var scenePhase
+  @State private var historyOverlayHeight: CGFloat = 0
+  @State private var deletionUndo: DeletionUndo?
   @State private var tab = 0
   @State private var homePeriod = Period()
   @State private var historyPeriod = Period(.all)
   @State private var filter: String?
   @State private var scrollID: String?
-  @State private var search = ""
   @State private var draft: EntryDraft?
   @State private var lastID: String?
   @State private var chartFrame: CGRect = .zero
@@ -50,7 +49,12 @@ struct RootView: View {
                   snapshot: snapshot, period: $historyPeriod, filter: $filter, scrollID: $scrollID,
                   isActive: tab == 1,
                   openEntry: { if tapIntent.allowsActivation { draft = $0 } },
-                  reportNoticeHeight: { historyNoticeHeight = $0 })
+                  bottomOverlayInset: historyOverlayHeight > 0 ? historyOverlayHeight + 40 : 0,
+                  onDeletion: { entryID, generation in
+                    withAnimation(noticeAnimation) {
+                      deletionUndo = DeletionUndo(entryID: entryID, generation: generation)
+                    }
+                  })
               }
               .frame(width: geometry.size.width, height: pageHeight)
               .accessibilityHidden(tab != 1)
@@ -63,19 +67,35 @@ struct RootView: View {
             .frame(width: geometry.size.width * 3, alignment: .leading)
             .offset(x: -CGFloat(tab) * geometry.size.width + pageDrag)
             .frame(width: geometry.size.width, height: pageHeight, alignment: .leading)
-            .overlay(alignment: .bottomTrailing) {
-              if historyPeriod.unit != .all || filter != nil {
-                HistoryResetButton {
-                  historyPeriod = Period(.all)
-                  filter = nil
-                  scrollID = nil
+            .overlay(alignment: .bottom) {
+              VStack(alignment: .trailing, spacing: 12) {
+                if historyPeriod.unit != .all || filter != nil {
+                  HistoryResetButton {
+                    historyPeriod = Period(.all)
+                    filter = nil
+                    scrollID = nil
+                  }
                 }
-                .padding(.trailing, 20)
-                .padding(.bottom, 24 + historyNoticeHeight)
-                .offset(x: CGFloat(1 - tab) * geometry.size.width + pageDrag)
-                .allowsHitTesting(tab == 1)
-                .accessibilityHidden(tab != 1)
+                if let request = deletionUndo, snapshot.members.contains(request.generation) {
+                  DeletionUndoNotice { undoDeletion(request) }
+                    .id(request.id)
+                    .transition(reduceMotion ? .opacity : .offset(y: 16).combined(with: .opacity))
+                }
               }
+              .frame(maxWidth: .infinity, alignment: .trailing)
+              .background {
+                GeometryReader { overlay in
+                  Color.clear
+                    .onAppear { historyOverlayHeight = overlay.size.height }
+                    .onChange(of: overlay.size.height) { _, height in historyOverlayHeight = height
+                    }
+                }
+              }
+              .padding(.horizontal, 20)
+              .padding(.bottom, 24)
+              .offset(x: CGFloat(1 - tab) * geometry.size.width + pageDrag)
+              .allowsHitTesting(tab == 1)
+              .accessibilityHidden(tab != 1)
             }
             .clipped()
             .scrollFriendlySwipe(
@@ -104,13 +124,60 @@ struct RootView: View {
           "Не удалось открыть историю", systemImage: "exclamationmark.triangle",
           description: Text("Перезапустите приложение, чтобы повторить чтение данных."))
       } else {
-        CurrencySelectionView(search: $search) { code in
-          _ = model.perform { try $0.create(currency: code) }
-        }
+        FirstRunView()
       }
     }
     .environment(\.tapIntent, tapIntent)
     .background(TapIntentTracking(gate: tapIntent))
+    .task(id: deletionUndo?.id) {
+      guard let request = deletionUndo else { return }
+      do {
+        try await Task.sleep(for: .seconds(max(0, request.expiresAt.timeIntervalSinceNow)))
+      } catch { return }
+      guard !Task.isCancelled, deletionUndo?.id == request.id else { return }
+      dismissDeletionUndo()
+    }
+    .onChange(of: model.snapshot?.generation) { _, _ in
+      if let request = deletionUndo,
+        model.snapshot?.members.contains(request.generation) != true
+      {
+        dismissDeletionUndo()
+      }
+    }
+    .onChange(of: model.snapshot?.ledger.entries[deletionUndo?.entryID ?? ""]?.isDeleted) {
+      _, deleted in
+      if deletionUndo != nil, deleted != true { dismissDeletionUndo() }
+    }
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active, let request = deletionUndo, Date() >= request.expiresAt {
+        dismissDeletionUndo()
+      }
+    }
+  }
+
+  private var noticeAnimation: Animation {
+    reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.35, dampingFraction: 0.86)
+  }
+
+  private func dismissDeletionUndo() {
+    withAnimation(noticeAnimation) { deletionUndo = nil }
+  }
+
+  private func undoDeletion(_ request: DeletionUndo) {
+    guard tapIntent.allowsActivation, deletionUndo?.id == request.id else { return }
+    guard let snapshot = model.snapshot,
+      request.canUndo(in: snapshot.members),
+      snapshot.ledger.entries[request.entryID]?.isDeleted == true
+    else {
+      dismissDeletionUndo()
+      return
+    }
+    let success = withAnimation(noticeAnimation) {
+      model.perform {
+        try $0.setDeleted(false, id: request.entryID, generation: snapshot.generation)
+      }
+    }
+    if success { dismissDeletionUndo() }
   }
 
   private func canSwipeTabs(_ value: HorizontalSwipeValue, width: CGFloat) -> Bool {

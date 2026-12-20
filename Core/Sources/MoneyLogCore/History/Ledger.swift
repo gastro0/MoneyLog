@@ -34,6 +34,12 @@ public struct Category: Codable, Hashable, Identifiable, Sendable {
   public var color: String
   public let order: Int
   public internal(set) var stamp: EditStamp
+  // Optional storage keeps older database payloads and version-1 backups readable.
+  private var deletionState: Bool?
+  public internal(set) var isDeleted: Bool {
+    get { deletionState ?? false }
+    set { deletionState = newValue ? true : nil }
+  }
 
   public init(
     id: String = UUID().uuidString, kind: EntryKind, name: String, symbol: String,
@@ -46,6 +52,7 @@ public struct Category: Codable, Hashable, Identifiable, Sendable {
     self.color = color
     self.order = order
     self.stamp = .seed
+    self.deletionState = nil
   }
 
   var valid: Bool {
@@ -86,6 +93,10 @@ public struct Entry: Identifiable, Codable, Hashable, Sendable {
   public let note: String
   public internal(set) var stamp: EditStamp
   public internal(set) var isDeleted: Bool
+  // Independent of the mutable sync revision. Nil preserves legacy display order
+  // until the first edit/deletion freezes that order before changing the revision.
+  public internal(set) var orderStamp: EditStamp? = nil
+  public var historyOrder: EditStamp { orderStamp ?? stamp }
 }
 public struct Ledger: Codable, Equatable, Sendable {
   public internal(set) var currency: String
@@ -110,6 +121,15 @@ public struct Ledger: Codable, Equatable, Sendable {
     else { throw LedgerError.invalidFile }
   }
 
+  public var activeCategories: [Category] {
+    categories.values.filter { !$0.isDeleted }
+  }
+
+  public var historyCategories: [Category] {
+    let used = Set(entries.values.filter { !$0.isDeleted }.map(\.categoryID))
+    return categories.values.filter { !$0.isDeleted || used.contains($0.id) }
+  }
+
   public func history(in period: Period, categoryID: String? = nil) -> [Entry] {
     let range = period.bounds
     return entries.values.filter {
@@ -117,7 +137,7 @@ public struct Ledger: Codable, Equatable, Sendable {
         && (categoryID == nil || $0.categoryID == categoryID)
     }.sorted {
       if $0.day != $1.day { return $0.day > $1.day }
-      if $0.stamp != $1.stamp { return $0.stamp > $1.stamp }
+      if $0.historyOrder != $1.historyOrder { return $0.historyOrder > $1.historyOrder }
       return $0.id < $1.id
     }
   }
@@ -149,7 +169,7 @@ public struct Ledger: Codable, Equatable, Sendable {
     for entry in entries.values where !entry.isDeleted && window.contains(entry.day) {
       counts[entry.categoryID, default: 0] += 1
     }
-    return categories.values.filter { $0.kind == kind }.sorted {
+    return activeCategories.filter { $0.kind == kind }.sorted {
       let a = counts[$0.id, default: 0]
       let b = counts[$1.id, default: 0]
       if a != b { return a > b }

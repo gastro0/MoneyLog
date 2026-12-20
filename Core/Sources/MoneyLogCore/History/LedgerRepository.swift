@@ -22,7 +22,6 @@ public struct HistorySnapshot: Codable, Equatable, Sendable {
     try ledger.validate()
   }
 }
-
 public struct LocalHistory: Codable, Equatable, Sendable {
   public var snapshot: HistorySnapshot
   var pendingReplacement: Bool
@@ -40,7 +39,6 @@ public struct LocalHistory: Codable, Equatable, Sendable {
     version = 1
   }
 }
-
 @MainActor
 public final class LedgerRepository {
   public private(set) var local: LocalHistory?
@@ -117,18 +115,22 @@ public final class LedgerRepository {
         created.stamp = .next(now)
         ledger.categories[created.id] = created
       }
-      guard let selected = ledger.categories[category.id], selected.kind == category.kind else {
+      guard let selected = ledger.categories[category.id], selected.kind == category.kind,
+        !selected.isDeleted || (editing && previous?.categoryID == selected.id)
+      else {
         throw LedgerError.unknownCategory
       }
+      let stamp = EditStamp.next(now, after: previous?.stamp)
       ledger.entries[id] = Entry(
         id: id, categoryID: selected.id, amount: amount, day: day, note: note,
-        stamp: .next(now, after: previous?.stamp), isDeleted: false)
+        stamp: stamp, isDeleted: false, orderStamp: previous?.historyOrder ?? stamp)
     }
   }
 
   public func setDeleted(_ deleted: Bool, id: String, generation: UUID, now: Date = Date()) throws {
     try change(generation) { ledger in
       guard var entry = ledger.entries[id], entry.isDeleted != deleted else { return }
+      entry.orderStamp = entry.historyOrder
       entry.isDeleted = deleted
       entry.stamp = .next(now, after: entry.stamp)
       ledger.entries[id] = entry
@@ -137,11 +139,24 @@ public final class LedgerRepository {
 
   public func saveCategory(_ category: Category, generation: UUID, now: Date = Date()) throws {
     try change(generation) { ledger in
-      guard category.valid else { throw LedgerError.unknownCategory }
+      guard category.valid, !category.isDeleted,
+        ledger.categories[category.id]?.isDeleted != true
+      else { throw LedgerError.unknownCategory }
       var updated = category
       updated.name = updated.name.trimmingCharacters(in: .whitespacesAndNewlines)
       updated.stamp = .next(now, after: ledger.categories[updated.id]?.stamp)
       ledger.categories[updated.id] = updated
     }
   }
+
+  public func deleteCategory(id: String, generation: UUID, now: Date = Date()) throws {
+    try change(generation) { ledger in
+      guard var category = ledger.categories[id] else { throw LedgerError.unknownCategory }
+      guard !category.isDeleted else { return }
+      category.isDeleted = true
+      category.stamp = .next(now, after: category.stamp)
+      ledger.categories[id] = category
+    }
+  }
+
 }

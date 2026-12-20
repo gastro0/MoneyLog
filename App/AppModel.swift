@@ -128,11 +128,20 @@ final class AppModel: ObservableObject {
     }
   }
 
-  func sync() async {
+  func start(currency: String) async {
+    if monitor.currentPath.status == .satisfied {
+      await sync(allowInitialDownload: true)
+    }
+    if snapshot == nil {
+      _ = perform { try $0.create(currency: currency) }
+    }
+  }
+
+  func sync(allowInitialDownload: Bool = false) async {
     #if DEBUG
       if ProcessInfo.processInfo.arguments.contains("--ui-testing") { return }
     #endif
-    guard let repository else { return }
+    guard let repository, repository.local != nil || allowInitialDownload else { return }
     guard let synchronizer else {
       cloudStatus = "Данные на iPhone. Для iCloud нужна сборка с CloudKit."
       return

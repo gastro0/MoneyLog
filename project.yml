@@ -14,7 +14,15 @@ targets:
   MoneyLog:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - path: App
+        excludes:
+          - Resources/MoneyLog-Terms.md
+          - Resources/MoneyLog-Privacy.md
+      - path: App/Resources/MoneyLog-Terms.md
+        buildPhase: resources
+      - path: App/Resources/MoneyLog-Privacy.md
+        buildPhase: resources
     dependencies:
       - package: MoneyLogCore
     settings:

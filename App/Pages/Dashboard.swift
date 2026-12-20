@@ -1,9 +1,6 @@
 import Charts
-
 import MoneyLogCore
-
 import SwiftUI
-
 import UIKit
 
 struct Dashboard: View {
@@ -13,11 +10,13 @@ struct Dashboard: View {
   @Binding var period: Period
   let openCategory: (String) -> Void
   @State private var kind = EntryKind.expense
-  @State private var bars = false
   @State private var selectedAngle: Double?
   let lastID: String?
   let openEntry: (EntryDraft) -> Void
   let reportChartFrame: (CGRect) -> Void
+
+  private let categoryIconSize: CGFloat = 42
+  private let categoryCardPadding: CGFloat = 12
 
   var body: some View {
     let totals = Totals(snapshot.ledger, period: period)
@@ -29,34 +28,11 @@ struct Dashboard: View {
       VStack(spacing: 18) {
         PeriodControl(period: $period, latestDay: snapshot.ledger.latestNavigableDay())
         VStack(alignment: .leading, spacing: 16) {
-          HStack {
-            if bars {
-              Button("\(kind.plural) по категориям") { switchKind() }
-                .font(AppTypography.font(.headline))
-                .accessibilityIdentifier("dashboard.bars.toggle")
-            } else {
-              Text("\(kind.plural) по категориям")
-                .font(AppTypography.font(.headline))
-            }
-            Spacer()
-            Image(systemName: bars ? "chart.bar.xaxis" : "chart.donut.fill")
-              .foregroundStyle(AppPalette.accent)
-          }
-          if bars {
-            Chart(rows) { row in
-              BarMark(
-                x: .value("Сумма", NSDecimalNumber(decimal: row.amount).doubleValue),
-                y: .value("Категория", row.category.name)
-              )
-              .foregroundStyle(Color(hex: row.category.color))
-            }
-            .frame(height: max(100, CGFloat(rows.count) * 44))
-            .accessibilityIdentifier("dashboard.bars")
-          } else {
-            ring(
-              slices: slices, selected: selected,
-              total: kind == .expense ? totals.expense : totals.income)
-          }
+          Text("\(kind.plural) по категориям")
+            .font(AppTypography.font(.headline))
+          ring(
+            slices: slices, selected: selected,
+            total: kind == .expense ? totals.expense : totals.income)
         }
         .padding(20)
         .frame(maxWidth: .infinity)
@@ -100,7 +76,7 @@ struct Dashboard: View {
                   Image(systemName: row.category.symbol)
                     .font(.body.weight(.medium))
                     .foregroundStyle(Color(hex: row.category.color))
-                    .frame(width: 42, height: 42)
+                    .frame(width: categoryIconSize, height: categoryIconSize)
                     .background(
                       Color(hex: row.category.color).opacity(0.12),
                       in: RoundedRectangle(cornerRadius: 14))
@@ -116,7 +92,7 @@ struct Dashboard: View {
                       .foregroundStyle(.secondary)
                   }
                 }
-                .padding(12)
+                .padding(categoryCardPadding)
                 .background(
                   Color(uiColor: .secondarySystemGroupedBackground),
                   in: RoundedRectangle(cornerRadius: 19, style: .continuous))
@@ -144,27 +120,19 @@ struct Dashboard: View {
     .accessibilityIdentifier("dashboard.scroll")
     .background(Color(uiColor: .systemGroupedBackground))
     .navigationTitle("MoneyLog")
-    .toolbar {
-      Button {
-        guard tapIntent.allowsActivation else { return }
-        bars.toggle()
-        selectedAngle = nil
-      } label: {
-        Image(systemName: bars ? "chart.donut" : "chart.bar.xaxis")
-      }
-      .accessibilityLabel(bars ? "Показать кольцо" : "Показать полосы")
-    }
     .onChange(of: kind) { _, _ in selectedAngle = nil }
     .onChange(of: period) { _, _ in selectedAngle = nil }
     .onChange(of: snapshot) { _, _ in selectedAngle = nil }
     .safeAreaInset(edge: .bottom) {
       HStack {
         ForEach(EntryKind.allCases) { type in
-          ActionButton(kind: type) {
+          ActionButton(kind: type, height: categoryIconSize + 2 * categoryCardPadding) {
             openEntry(EntryDraft(snapshot: snapshot, kind: type))
           }
         }
-      }.padding()
+      }
+      .padding()
+      .padding(.bottom, 12)
     }
   }
 
@@ -178,9 +146,10 @@ struct Dashboard: View {
         Chart(slices) { slice in
           SectorMark(
             angle: .value("Сумма", NSDecimalNumber(decimal: slice.amount).doubleValue),
-            innerRadius: .ratio(0.72),
-            outerRadius: .ratio(selected?.id == slice.id ? 1 : 0.96),
-            angularInset: 3
+            innerRadius: .ratio(RingIconLayout.innerRadiusRatio),
+            outerRadius: .ratio(
+              RingIconLayout.outerRadiusRatio(selected: selected?.id == slice.id)),
+            angularInset: RingIconLayout.angularInset
           )
           .cornerRadius(7)
           .foregroundStyle(Color(hex: slice.color))
@@ -189,16 +158,21 @@ struct Dashboard: View {
         .chartOverlay { proxy in
           GeometryReader { geometry in
             if let plotAnchor = proxy.plotFrame {
-              ChartSelectionSurface(
-                plotFrame: geometry[plotAnchor],
-                select: { location in
-                  let plot = geometry[plotAnchor]
-                  guard plot.contains(location) else { return }
-                  let point = CGPoint(x: location.x - plot.minX, y: location.y - plot.minY)
-                  selectedAngle = proxy.value(atAngle: proxy.angle(at: point), as: Double.self)
-                },
-                clear: { selectedAngle = nil }
-              )
+              let plot = geometry[plotAnchor]
+              ZStack {
+                if kind == .expense {
+                  ringIcons(slices: slices, in: plot, selectedID: selected?.id)
+                }
+                ChartSelectionSurface(
+                  plotFrame: plot,
+                  select: { location in
+                    guard plot.contains(location) else { return }
+                    let point = CGPoint(x: location.x - plot.minX, y: location.y - plot.minY)
+                    selectedAngle = proxy.value(atAngle: proxy.angle(at: point), as: Double.self)
+                  },
+                  clear: { selectedAngle = nil }
+                )
+              }
             }
           }
         }
@@ -244,6 +218,37 @@ struct Dashboard: View {
     }
     .frame(width: 244, height: 244)
     .frame(maxWidth: .infinity)
+  }
+
+  private func ringIcons(slices: [RingSlice], in plot: CGRect, selectedID: String?) -> some View {
+    ForEach(RingIconLayout.placements(for: slices, in: plot, selectedID: selectedID)) { icon in
+      if let id = icon.slice.categoryID, let category = snapshot.ledger.categories[id],
+        let image = UIImage(systemName: category.symbol)
+      {
+        Image(uiImage: image)
+          .renderingMode(.template)
+          .resizable()
+          .scaledToFit()
+          .frame(width: RingIconLayout.iconSize, height: RingIconLayout.iconSize)
+          .foregroundStyle(ringIconColor(on: icon.slice.color))
+          .position(icon.center)
+      }
+    }
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
+  }
+
+  private func ringIconColor(on hex: String) -> Color {
+    let fill = UIColor(Color(hex: hex))
+    var red: CGFloat = 0
+    var green: CGFloat = 0
+    var blue: CGFloat = 0
+    guard fill.getRed(&red, green: &green, blue: &blue, alpha: nil) else { return .white }
+    func linear(_ channel: CGFloat) -> CGFloat {
+      channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+    }
+    let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+    return luminance > 0.179 ? .black : .white
   }
 
   private func selectedSlice(in slices: [RingSlice]) -> RingSlice? {
