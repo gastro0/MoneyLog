@@ -14,7 +14,6 @@ struct RootView: View {
   @State private var historyPeriod = Period(.all)
   @State private var filter: String?
   @State private var scrollID: String?
-  @State private var search = ""
   @State private var draft: EntryDraft?
   @State private var lastID: String?
   @State private var chartFrame: CGRect = .zero
@@ -104,9 +103,7 @@ struct RootView: View {
           "Не удалось открыть историю", systemImage: "exclamationmark.triangle",
           description: Text("Перезапустите приложение, чтобы повторить чтение данных."))
       } else {
-        CurrencySelectionView(search: $search) { code in
-          _ = model.perform { try $0.create(currency: code) }
-        }
+        FirstRunView()
       }
     }
     .environment(\.tapIntent, tapIntent)

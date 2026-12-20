@@ -5,12 +5,86 @@ final class EntryFlowTests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["--launch-smoke-test", "--reset-history"]
     app.launch()
-    XCTAssertTrue(app.staticTexts["Выберите валюту"].waitForExistence(timeout: 5))
-    app.buttons["currency.RUB"].tap()
+    finishSetup(app)
     app.tabBars.buttons["Настройки"].tap()
     XCTAssertTrue(
       app.staticTexts["Данные на iPhone. Для iCloud нужна сборка с CloudKit."]
         .waitForExistence(timeout: 5))
+  }
+
+  func testFirstRunShowsDocumentsAndKeepsPreferencesAfterRelaunch() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history"]
+    app.launch()
+
+    let currency = app.buttons["setup.currency"]
+    XCTAssertTrue(currency.waitForExistence(timeout: 5))
+    let start = app.buttons["setup.start"]
+    XCTAssertFalse(start.isEnabled)
+    XCTAssertTrue(
+      app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Русский'")).firstMatch.exists)
+    assertLegalDocument(app, id: "terms", title: "Условия использования")
+    assertLegalDocument(app, id: "privacy", title: "Политика конфиденциальности")
+
+    let theme = app.buttons["setup.theme"]
+    theme.tap()
+    app.buttons["Тёмная"].tap()
+    XCTAssertEqual(theme.value as? String, "Тёмная")
+    finishSetup(app, currency: "EUR")
+    XCTAssertTrue(app.tabBars.buttons["Обзор"].waitForExistence(timeout: 5))
+    app.terminate()
+    app.launchArguments = ["--ui-testing"]
+    app.launch()
+
+    let settings = app.tabBars.buttons["Настройки"]
+    XCTAssertTrue(settings.waitForExistence(timeout: 5))
+    XCTAssertFalse(currency.exists)
+    settings.tap()
+    XCTAssertTrue(app.staticTexts["EUR"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["Тёмная"].firstMatch.exists)
+    assertLegalDocument(app, id: "privacy", title: "Политика конфиденциальности")
+  }
+
+  func testExistingHistoryOpensWithoutFirstRun() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history-days"]
+    app.launch()
+
+    XCTAssertTrue(app.tabBars.buttons["История"].waitForExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["setup.start"].exists)
+  }
+
+  private func finishSetup(
+    _ app: XCUIApplication, currency: String = "RUB", useSearch: Bool = false
+  ) {
+    let chooseCurrency = app.buttons["setup.currency"]
+    XCTAssertTrue(chooseCurrency.waitForExistence(timeout: 5))
+    chooseCurrency.tap()
+    if useSearch {
+      let search = app.textFields["currency.search"]
+      XCTAssertTrue(search.waitForExistence(timeout: 5))
+      search.tap()
+      search.typeText(currency)
+    }
+    let option = app.buttons["currency.\(currency)"]
+    XCTAssertTrue(option.waitForExistence(timeout: 5))
+    option.tap()
+    let start = app.buttons["setup.start"]
+    XCTAssertTrue(start.waitForExistence(timeout: 5))
+    XCTAssertTrue(start.isEnabled)
+    start.tap()
+  }
+
+  private func assertLegalDocument(_ app: XCUIApplication, id: String, title: String) {
+    let link = app.buttons["legal.\(id)"]
+    XCTAssertTrue(link.waitForExistence(timeout: 5))
+    if !link.isHittable { app.swipeUp() }
+    link.tap()
+    XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
+    let draft = app.staticTexts.containing(
+      NSPredicate(format: "label CONTAINS 'Проект для тестирования'"))
+    XCTAssertTrue(draft.firstMatch.exists)
+    app.buttons["legal.close"].tap()
   }
 
   func testHistoryRetainsPeriodAndVisiblePositionAcrossTabs() {
@@ -48,11 +122,7 @@ final class EntryFlowTests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--reset-history"]
     app.launch()
-    let search = app.textFields["currency.search"]
-    XCTAssertTrue(search.waitForExistence(timeout: 3))
-    search.tap()
-    search.typeText("RUB")
-    app.buttons["currency.RUB"].tap()
+    finishSetup(app, useSearch: true)
     app.buttons["entry.add.expense"].tap()
     XCTAssertTrue(app.buttons["entry.chooseCategory"].waitForExistence(timeout: 3))
     XCTAssertFalse(app.buttons["entry.chooseCategory"].isEnabled)
@@ -77,7 +147,7 @@ final class EntryFlowTests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--reset-history"]
     app.launch()
-    app.buttons["currency.RUB"].tap()
+    finishSetup(app)
     app.tabBars.buttons["Настройки"].tap()
     XCTAssertTrue(app.buttons["currency.change"].waitForExistence(timeout: 3))
     app.buttons["currency.change"].tap()
@@ -99,7 +169,7 @@ final class EntryFlowTests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--reset-history"]
     app.launch()
-    app.buttons["currency.RUB"].tap()
+    finishSetup(app)
     app.buttons["entry.add.expense"].tap()
     tapKeys(app, ["5", "0"])
     app.buttons["entry.chooseCategory"].tap()
@@ -131,7 +201,7 @@ final class EntryFlowTests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--reset-history"]
     app.launch()
-    app.buttons["currency.RUB"].tap()
+    finishSetup(app)
     app.buttons["entry.add.expense"].tap()
     tapKeys(app, ["7", "5"])
     app.buttons["entry.chooseCategory"].tap()
@@ -151,7 +221,7 @@ final class EntryFlowTests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--reset-history"]
     app.launch()
-    app.buttons["currency.RUB"].tap()
+    finishSetup(app)
     app.buttons["entry.add.income"].tap()
     tapKeys(app, ["3", "0"])
     app.buttons["entry.chooseCategory"].tap()
@@ -183,7 +253,7 @@ final class EntryFlowTests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--reset-history"]
     app.launch()
-    app.buttons["currency.RUB"].tap()
+    finishSetup(app)
     XCTAssertTrue(app.staticTexts["Расходы по категориям"].waitForExistence(timeout: 3))
     let tabBar = app.tabBars.firstMatch
     XCTAssertTrue(tabBar.exists)
@@ -553,7 +623,7 @@ final class EntryFlowTests: XCTestCase {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--reset-history"]
     app.launch()
-    app.buttons["currency.RUB"].tap()
+    finishSetup(app)
     app.buttons["entry.add.expense"].tap()
     tapKeys(app, ["1", "2", ",", "5"])
     let note = app.textFields["entry.note"]

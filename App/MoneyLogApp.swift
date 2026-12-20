@@ -6,22 +6,20 @@ struct MoneyLogApp: App {
   init() { AppTypography.configureUIKit() }
   @UIApplicationDelegateAdaptor(CloudNotifications.self) private var notifications
   @StateObject private var model = AppModel()
-  @AppStorage("appearance") private var appearance = "Системная"
+  @AppStorage("appearance") private var appearance = AppAppearance.system
   @Environment(\.scenePhase) private var phase
   var body: some Scene {
     WindowGroup {
       RootView()
-        .onAppear {
-          notifications.model = model
-          UIApplication.shared.registerForRemoteNotifications()
+        .onAppear { notifications.model = model }
+        .task(id: model.snapshot != nil) {
+          if model.snapshot != nil { UIApplication.shared.registerForRemoteNotifications() }
         }
         .environmentObject(model)
         .environment(\.font, AppTypography.font(.body))
         .tint(AppPalette.accent)
         .environment(\.locale, Money.displayLocale)
-        .preferredColorScheme(
-          appearance == "Тёмная" ? .dark : appearance == "Светлая" ? .light : nil
-        )
+        .preferredColorScheme(appearance.colorScheme)
         .task {
           while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(30))

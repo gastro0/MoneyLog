@@ -31,9 +31,10 @@ private enum CategoryEditorRoute: Identifiable {
 }
 
 struct SettingsView: View {
+  @Environment(\.tapIntent) private var tapIntent
   @EnvironmentObject var model: AppModel
   let snapshot: HistorySnapshot
-  @AppStorage("appearance") private var appearance = "Системная"
+  @AppStorage("appearance") private var appearance = AppAppearance.system
   @State private var importing = false
   @State private var exporting = false
   @State private var document: BackupDocument?
@@ -45,11 +46,14 @@ struct SettingsView: View {
   @State private var chosenCloud = true
   @State private var exportOther = true
   @State private var resolving = false
+  @State private var legalDocument: LegalDocument?
   var body: some View {
     Form {
       Section("Оформление") {
         Picker("Тема", selection: $appearance) {
-          ForEach(["Системная", "Светлая", "Тёмная"], id: \.self) { Text($0) }
+          ForEach(AppAppearance.allCases, id: \.self) { option in
+            Text(option.rawValue).tag(option)
+          }
         }
       }
       Section("История") {
@@ -84,6 +88,17 @@ struct SettingsView: View {
           }
         }
       }
+      Section("Документы") {
+        ForEach(LegalDocument.allCases) { document in
+          Button {
+            guard tapIntent.allowsActivation else { return }
+            legalDocument = document
+          } label: {
+            Label(document.title, systemImage: document.symbol)
+          }
+          .accessibilityIdentifier(document.buttonID)
+        }
+      }
       Section("Категории") {
         Button {
           categoryEditor = .add(.expense)
@@ -111,6 +126,7 @@ struct SettingsView: View {
         }
       }
     }.navigationTitle("Настройки")
+      .sheet(item: $legalDocument) { LegalDocumentView(document: $0) }
       .sheet(item: $categoryEditor) { route in
         switch route {
         case .add(let kind):
