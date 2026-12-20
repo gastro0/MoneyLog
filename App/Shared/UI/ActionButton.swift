@@ -5,6 +5,7 @@ import SwiftUI
 struct ActionButton: View {
   @Environment(\.tapIntent) private var tapIntent
   let kind: EntryKind
+  let height: CGFloat
   let action: () -> Void
 
   private var color: Color {
@@ -19,7 +20,7 @@ struct ActionButton: View {
         .font(.system(size: 25, weight: .semibold, design: .rounded))
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity)
-        .frame(height: 68)
+        .frame(height: height)
         .background(
           LinearGradient(
             colors: [color, color.opacity(0.94)],

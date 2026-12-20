@@ -197,6 +197,35 @@ final class EntryFlowTests: XCTestCase {
     XCTAssertTrue(app.staticTexts["Возврат"].firstMatch.waitForExistence(timeout: 3))
   }
 
+  func testEditingCategoryKeepsNameAndSavesIconFromExpandedCatalog() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history-days"]
+    app.launch()
+    app.tabBars.buttons["Настройки"].tap()
+    let category = app.buttons["settings.category.expense.0"]
+    for _ in 0..<5 where !category.isHittable { app.swipeUp() }
+    XCTAssertTrue(category.isHittable)
+    category.tap()
+
+    let icon = app.descendants(matching: .any)["category.icon"].firstMatch
+    XCTAssertTrue(icon.waitForExistence(timeout: 3))
+    icon.tap()
+    let banknote = app.buttons["category.icon.banknote.fill"]
+    for _ in 0..<5 where !banknote.isHittable { app.swipeUp() }
+    XCTAssertTrue(banknote.isHittable)
+    banknote.tap()
+
+    let name = app.textFields["category.name"]
+    XCTAssertTrue(name.waitForExistence(timeout: 3))
+    XCTAssertEqual(name.value as? String, "Продукты")
+    XCTAssertEqual(icon.value as? String, "Наличные")
+    app.buttons["category.save"].tap()
+    XCTAssertTrue(category.waitForExistence(timeout: 3))
+    category.tap()
+    XCTAssertTrue(icon.waitForExistence(timeout: 3))
+    XCTAssertEqual(icon.value as? String, "Наличные")
+  }
+
   func testCreatingCategoryAndExpenseTogether() {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--reset-history"]
@@ -261,14 +290,35 @@ final class EntryFlowTests: XCTestCase {
     XCTAssertEqual(app.buttons["entry.add.expense"].staticTexts.count, 0)
     XCTAssertEqual(app.buttons["entry.add.income"].staticTexts.count, 0)
     XCTAssertFalse(app.buttons["Следующий период"].isEnabled)
-    app.buttons["dashboard.ring.toggle"].tap()
+    XCTAssertFalse(app.buttons["Показать полосы"].exists)
+    let ring = app.buttons["dashboard.ring.toggle"]
+    ring.tap()
     XCTAssertTrue(app.staticTexts["Доходы по категориям"].exists)
-    app.buttons["Показать полосы"].tap()
-    XCTAssertTrue(app.buttons["Показать кольцо"].exists)
-    app.buttons["dashboard.bars.toggle"].tap()
+    XCTAssertFalse(app.buttons["Показать кольцо"].exists)
+    ring.tap()
     XCTAssertTrue(app.staticTexts["Расходы по категориям"].exists)
-    app.buttons["Показать кольцо"].tap()
-    XCTAssertTrue(app.staticTexts["Расходы по категориям"].exists)
+  }
+
+  func testOverviewActionButtonsAlignWithCategoryCardAndClearTheTabBar() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-chart-scroll"]
+    app.launch()
+
+    let card = app.buttons["dashboard.category.expense.0"]
+    XCTAssertTrue(card.waitForExistence(timeout: 3))
+    let expense = app.buttons["entry.add.expense"]
+    let income = app.buttons["entry.add.income"]
+    let tabBar = app.tabBars.firstMatch
+    XCTAssertTrue(expense.isHittable)
+    XCTAssertTrue(income.isHittable)
+    XCTAssertTrue(tabBar.exists)
+
+    XCTAssertEqual(expense.frame.height, card.frame.height, accuracy: 1)
+    XCTAssertEqual(income.frame.height, card.frame.height, accuracy: 1)
+    XCTAssertEqual(expense.frame.midY, income.frame.midY, accuracy: 1)
+    XCTAssertEqual(expense.frame.minX, card.frame.minX, accuracy: 1)
+    XCTAssertEqual(income.frame.maxX, card.frame.maxX, accuracy: 1)
+    XCTAssertGreaterThanOrEqual(tabBar.frame.minY - expense.frame.maxY, 8)
   }
 
   func testSwipesMoveBetweenTabsAndKeepHistoryPeriod() {
