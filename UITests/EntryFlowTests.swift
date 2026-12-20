@@ -673,6 +673,50 @@ final class EntryFlowTests: XCTestCase {
     XCTAssertFalse(app.descendants(matching: .any)[yesterdayID].exists)
   }
 
+  func testSettingsDeletesUnusedCategoryAfterConfirmationAndCancelKeepsIt() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-chart-scroll"]
+    app.launch()
+    app.tabBars.buttons["Настройки"].tap()
+    let remove = app.buttons["settings.category.delete.expense.12"]
+    for _ in 0..<8 where !remove.isHittable { app.swipeUp() }
+    XCTAssertTrue(remove.isHittable)
+    remove.tap()
+    app.buttons["Отмена"].tap()
+    XCTAssertTrue(remove.exists)
+    remove.tap()
+    app.buttons["Удалить категорию"].tap()
+    XCTAssertFalse(remove.exists)
+    XCTAssertFalse(app.buttons["settings.category.expense.12"].exists)
+    app.tabBars.buttons["Обзор"].tap()
+    app.buttons["entry.add.expense"].tap()
+    tapKeys(app, ["1", "0"])
+    app.buttons["entry.chooseCategory"].tap()
+    XCTAssertFalse(app.buttons["category.expense.12"].exists)
+  }
+
+  func testDeletingUsedCategoryKeepsItsHistoryAndTotal() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-chart-scroll"]
+    app.launch()
+    let total = app.buttons["dashboard.ring.toggle"].value as? String
+    app.tabBars.buttons["Настройки"].tap()
+    let remove = app.buttons["settings.category.delete.expense.0"]
+    for _ in 0..<5 where !remove.isHittable { app.swipeUp() }
+    XCTAssertTrue(remove.isHittable)
+    remove.tap()
+    app.buttons["Удалить категорию"].tap()
+    XCTAssertFalse(remove.exists)
+    app.tabBars.buttons["Обзор"].tap()
+    XCTAssertEqual(app.buttons["dashboard.ring.toggle"].value as? String, total)
+    app.tabBars.buttons["История"].tap()
+    XCTAssertTrue(
+      app.buttons.matching(
+        NSPredicate(
+          format: "identifier BEGINSWITH 'history.entry.' AND label CONTAINS 'Продукты'")
+      ).firstMatch.exists)
+  }
+
   func testHistoryResetFiltersIsConditionalAndLocatedAtBottomRight() {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history-days"]
@@ -725,6 +769,146 @@ final class EntryFlowTests: XCTestCase {
     XCTAssertTrue(app.buttons["Всё время"].exists)
   }
 
+  func testPartialDeleteSwipeRevealsButtonAndTapCancelsIt() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history-days"]
+    app.launch()
+    app.tabBars.buttons["История"].tap()
+    let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'history.entry.'"))
+      .firstMatch
+    XCTAssertTrue(first.waitForExistence(timeout: 3))
+    let row = app.buttons[first.identifier]
+    revealDelete(on: row)
+    XCTAssertTrue(
+      app.buttons.matching(
+        NSPredicate(
+          format: "identifier BEGINSWITH 'history.delete.'")
+      ).firstMatch.waitForExistence(timeout: 3))
+    XCTAssertTrue(row.exists)
+    XCTAssertFalse(app.buttons["Отменить"].exists)
+    XCTAssertFalse(app.buttons["entry.chooseCategory"].exists)
+    row.tap()
+    XCTAssertFalse(
+      app.buttons.matching(
+        NSPredicate(
+          format: "identifier BEGINSWITH 'history.delete.'")
+      ).firstMatch.exists)
+    XCTAssertTrue(row.exists)
+    XCTAssertFalse(app.buttons["entry.chooseCategory"].exists)
+  }
+
+  func testFullDeleteSwipeDeletesIncomeAndExpenseAndUndoRestoresThem() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history-days"]
+    app.launch()
+    app.tabBars.buttons["История"].tap()
+    for kind in ["Доход", "Расход"] {
+      let first = app.buttons.matching(
+        NSPredicate(
+          format: "identifier BEGINSWITH 'history.entry.' AND label CONTAINS %@", kind)
+      ).firstMatch
+      XCTAssertTrue(first.waitForExistence(timeout: 3))
+      let row = app.buttons[first.identifier]
+      let originalLabel = row.label
+      for _ in 0..<2 {
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5))
+          .press(
+            forDuration: 0.05,
+            thenDragTo: row.coordinate(
+              withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)))
+        let undo = app.buttons["history.undoDelete"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 3))
+        XCTAssertFalse(row.exists)
+        XCTAssertTrue(app.tabBars.buttons["История"].isSelected)
+        XCTAssertFalse(app.buttons["entry.chooseCategory"].exists)
+        undo.tap()
+        assertRestoredHistoryRow(app, row: row, label: originalLabel)
+      }
+      row.tap()
+      XCTAssertTrue(app.buttons["entry.chooseCategory"].waitForExistence(timeout: 3))
+      app.buttons["Отмена"].tap()
+    }
+  }
+
+  func testUndoReturnsMiddleRecordToSamePositionWithinDay() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history-days"]
+    app.launch()
+    app.tabBars.buttons["История"].tap()
+    let query = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'history.entry.'"))
+    XCTAssertTrue(query.firstMatch.waitForExistence(timeout: 3))
+    let originalOrder = query.allElementsBoundByIndex.map(\.identifier)
+    XCTAssertGreaterThanOrEqual(originalOrder.count, 3)
+    guard originalOrder.count >= 3 else { return }
+    let row = app.buttons[originalOrder[1]]
+    let originalLabel = row.label
+    for _ in 0..<2 {
+      row.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5))
+        .press(
+          forDuration: 0.05,
+          thenDragTo: row.coordinate(
+            withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)))
+      let undo = app.buttons["history.undoDelete"]
+      XCTAssertTrue(undo.waitForExistence(timeout: 3))
+      undo.tap()
+      assertRestoredHistoryRow(app, row: row, label: originalLabel)
+      XCTAssertEqual(query.allElementsBoundByIndex.map(\.identifier), originalOrder)
+    }
+  }
+
+  func testDeleteButtonUndoRestoresNormalTappableRow() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history-days"]
+    app.launch()
+    app.tabBars.buttons["История"].tap()
+    let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'history.entry.'"))
+      .firstMatch
+    XCTAssertTrue(first.waitForExistence(timeout: 3))
+    let row = app.buttons[first.identifier]
+    let label = row.label
+    revealDelete(on: row)
+    let deleteID = row.identifier.replacingOccurrences(
+      of: "history.entry.", with: "history.delete.")
+    let remove = app.buttons[deleteID]
+    XCTAssertTrue(remove.waitForExistence(timeout: 3))
+    remove.tap()
+    let undo = app.buttons["history.undoDelete"]
+    XCTAssertTrue(undo.waitForExistence(timeout: 3))
+    undo.tap()
+    assertRestoredHistoryRow(app, row: row, label: label)
+    row.tap()
+    XCTAssertTrue(app.buttons["entry.chooseCategory"].waitForExistence(timeout: 3))
+  }
+
+  func testDeleteNoticeIsAboveTabBarAndUndoExpiresAfterTenSeconds() {
+    let app = XCUIApplication()
+    app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history-days"]
+    app.launch()
+    app.tabBars.buttons["История"].tap()
+    let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'history.entry.'"))
+      .firstMatch
+    XCTAssertTrue(first.waitForExistence(timeout: 3))
+    let row = app.buttons[first.identifier]
+    row.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5))
+      .press(
+        forDuration: 0.05,
+        thenDragTo: row.coordinate(
+          withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)))
+    let undo = app.buttons["history.undoDelete"]
+    XCTAssertTrue(undo.waitForExistence(timeout: 3))
+    XCTAssertTrue(undo.isHittable)
+    let notice = app.descendants(matching: .any)["history.undoNotice"]
+    XCTAssertTrue(notice.exists)
+    XCTAssertLessThanOrEqual(notice.frame.maxY, app.tabBars.firstMatch.frame.minY - 4)
+    XCTAssertFalse(row.exists)
+    let expired = XCTNSPredicateExpectation(
+      predicate: NSPredicate(format: "exists == false"), object: notice)
+    XCTAssertEqual(XCTWaiter.wait(for: [expired], timeout: 12), .completed)
+    XCTAssertFalse(undo.exists)
+    XCTAssertFalse(row.exists)
+    XCTAssertFalse(app.buttons["entry.chooseCategory"].exists)
+  }
+
   func testRevealedDeleteClosesAfterTapScrollAndTabChange() {
     let app = XCUIApplication()
     app.launchArguments = ["--ui-testing", "--reset-history", "--seed-history-days"]
@@ -754,6 +938,18 @@ final class EntryFlowTests: XCTestCase {
     XCTAssertTrue(deleteButton.waitForExistence(timeout: 3))
     app.scrollViews.firstMatch.swipeUp()
     XCTAssertFalse(deleteButton.exists)
+  }
+
+  private func assertRestoredHistoryRow(_ app: XCUIApplication, row: XCUIElement, label: String) {
+    XCTAssertTrue(row.waitForExistence(timeout: 3))
+    let deleteID = row.identifier.replacingOccurrences(
+      of: "history.entry.", with: "history.delete.")
+    let ready = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in
+        row.exists && row.isHittable && !app.buttons[deleteID].exists
+      }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 3), .completed)
+    XCTAssertEqual(row.label, label)
   }
 
   private func swipeChartToPreviousPeriod(_ app: XCUIApplication) {
@@ -790,6 +986,6 @@ final class EntryFlowTests: XCTestCase {
     row.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5))
       .press(
         forDuration: 0.05,
-        thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)))
+        thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.5)))
   }
 }

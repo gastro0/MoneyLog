@@ -27,7 +27,14 @@ struct EntryEditor: View {
 
   private var currency: String { draft.snapshot.ledger.currency }
   private var categories: [Category] {
-    (model.snapshot ?? draft.snapshot).ledger.ranked(draft.kind)
+    let ledger = (model.snapshot ?? draft.snapshot).ledger
+    let active = ledger.ranked(draft.kind)
+    if let existing = draft.existing, let category = ledger.categories[existing.categoryID],
+      category.isDeleted
+    {
+      return [category] + active
+    }
+    return active
   }
   private var validAmount: Decimal? { try? calculator.amount(currency: currency) }
   private var title: String {
@@ -257,7 +264,9 @@ struct EntryEditor: View {
             save(category)
           } label: {
             categoryTile(
-              symbol: category.symbol, name: category.name, color: Color(hex: category.color))
+              symbol: category.symbol,
+              name: category.name + (category.isDeleted ? " (удалена)" : ""),
+              color: Color(hex: category.color))
           }
           .accessibilityIdentifier("category.\(category.id)")
         }

@@ -4,7 +4,6 @@ public enum MergeResult {
   case merged(HistorySnapshot)
   case currencyConflict
 }
-
 public enum HistoryMerge {
   public static func merge(_ a: HistorySnapshot, _ b: HistorySnapshot) -> MergeResult {
     if !a.retired.isDisjoint(with: b.members) { return .merged(a) }
@@ -18,19 +17,33 @@ public enum HistoryMerge {
     result.retired.formUnion(b.retired)
     result.members.subtract(result.retired)
     for (id, category) in b.ledger.categories {
-      if result.ledger.categories[id].map({ $0.stamp < category.stamp }) ?? true {
+      if let local = result.ledger.categories[id] {
+        // A delayed offline rename must not resurrect a deleted category.
+        if local.isDeleted != category.isDeleted {
+          if category.isDeleted { result.ledger.categories[id] = category }
+        } else if local.stamp < category.stamp {
+          result.ledger.categories[id] = category
+        }
+      } else {
         result.ledger.categories[id] = category
       }
     }
     for (id, entry) in b.ledger.entries {
-      if result.ledger.entries[id].map({ $0.stamp < entry.stamp }) ?? true {
+      if let local = result.ledger.entries[id] {
+        var latest = local.stamp < entry.stamp ? entry : local
+        // Keep a known stable order even if an older client omits the new field.
+        // If neither side has it yet, use the earliest known revision symmetrically.
+        latest.orderStamp =
+          [local.orderStamp, entry.orderStamp].compactMap { $0 }.min()
+          ?? min(local.stamp, entry.stamp)
+        result.ledger.entries[id] = latest
+      } else {
         result.ledger.entries[id] = entry
       }
     }
     return .merged(result)
   }
 }
-
 public struct Backup: Codable {
   public let version: Int
   public let ledger: Ledger
@@ -46,7 +59,6 @@ public struct Backup: Codable {
   }
   public func data() throws -> Data { try JSONEncoder().encode(self) }
 }
-
 extension LedgerRepository {
   public func restore(_ backup: Backup, remote: HistorySnapshot? = nil) throws {
     try backup.ledger.validate()

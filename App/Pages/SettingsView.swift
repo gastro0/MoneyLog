@@ -17,7 +17,6 @@ struct BackupDocument: FileDocument {
     FileWrapper(regularFileWithContents: data)
   }
 }
-
 private enum CategoryEditorRoute: Identifiable {
   case add(EntryKind)
   case edit(Category)
@@ -29,7 +28,6 @@ private enum CategoryEditorRoute: Identifiable {
     }
   }
 }
-
 struct SettingsView: View {
   @Environment(\.tapIntent) private var tapIntent
   @EnvironmentObject var model: AppModel
@@ -41,6 +39,9 @@ struct SettingsView: View {
   @State private var pendingBackup: Backup?
   @State private var confirming = false
   @State private var categoryEditor: CategoryEditorRoute?
+  @State private var categoryToDelete: Category?
+  @State private var categoryDeletionGeneration: UUID?
+  @State private var confirmingCategoryDeletion = false
   @State private var changingCurrency = false
   @State private var currencySearch = ""
   @State private var chosenCloud = true
@@ -101,31 +102,67 @@ struct SettingsView: View {
       }
       Section("Категории") {
         Button {
+          guard tapIntent.allowsActivation else { return }
           categoryEditor = .add(.expense)
         } label: {
           Label("Добавить категорию расхода", systemImage: "minus.circle.fill")
         }
         .accessibilityIdentifier("category.add.expense")
         Button {
+          guard tapIntent.allowsActivation else { return }
           categoryEditor = .add(.income)
         } label: {
           Label("Добавить категорию дохода", systemImage: "plus.circle.fill")
         }
         .accessibilityIdentifier("category.add.income")
         ForEach(
-          snapshot.ledger.categories.values.sorted {
+          snapshot.ledger.activeCategories.sorted {
             ($0.kind.rawValue, $0.order, $0.id) < ($1.kind.rawValue, $1.order, $1.id)
           }
         ) { category in
-          Button {
-            categoryEditor = .edit(category)
-          } label: {
-            Label(category.name, systemImage: category.symbol).foregroundStyle(
-              Color(hex: category.color))
+          HStack(spacing: 12) {
+            Button {
+              guard tapIntent.allowsActivation else { return }
+              categoryEditor = .edit(category)
+            } label: {
+              Label(category.name, systemImage: category.symbol)
+                .foregroundStyle(Color(hex: category.color))
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settings.category.\(category.id)")
+            Button(role: .destructive) {
+              guard tapIntent.allowsActivation else { return }
+              categoryToDelete = category
+              categoryDeletionGeneration = snapshot.generation
+              confirmingCategoryDeletion = true
+            } label: {
+              Image(systemName: "trash")
+                .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Удалить категорию \(category.name)")
+            .accessibilityIdentifier("settings.category.delete.\(category.id)")
           }
         }
       }
     }.navigationTitle("Настройки")
+      .alert(
+        "Удалить категорию?", isPresented: $confirmingCategoryDeletion,
+        presenting: categoryToDelete
+      ) { category in
+        Button("Удалить категорию", role: .destructive) {
+          guard let generation = categoryDeletionGeneration else { return }
+          _ = model.perform { try $0.deleteCategory(id: category.id, generation: generation) }
+          categoryToDelete = nil
+        }
+        Button("Отмена", role: .cancel) { categoryToDelete = nil }
+      } message: { category in
+        Text(
+          "Категория «\(category.name)» исчезнет из списка для новых операций. Существующие операции и их суммы сохранятся."
+        )
+      }
       .sheet(item: $legalDocument) { LegalDocumentView(document: $0) }
       .sheet(item: $categoryEditor) { route in
         switch route {

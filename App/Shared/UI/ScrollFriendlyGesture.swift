@@ -1,6 +1,6 @@
+// Observe the native scroll pan; never put a SwiftUI DragGesture over scrolling content.
 import SwiftUI
 
-// Observe the native scroll pan; never put a SwiftUI DragGesture over scrolling content.
 import UIKit
 
 struct HorizontalSwipeValue {
@@ -10,6 +10,7 @@ struct HorizontalSwipeValue {
 extension View {
   func scrollFriendlySwipe(
     onWindow: Bool = false,
+    locksVerticalScroll: Bool = false,
     shouldBegin: @escaping (HorizontalSwipeValue) -> Bool = { _ in true },
     onTouch: @escaping () -> Void = {},
     onChanged: @escaping (HorizontalSwipeValue) -> Void = { _ in },
@@ -20,7 +21,7 @@ extension View {
     background {
       GeometryReader { geometry in
         ScrollFriendlyGesture(
-          onWindow: onWindow,
+          onWindow: onWindow, locksVerticalScroll: locksVerticalScroll,
           shouldBegin: shouldBegin, onTouch: onTouch, onChanged: onChanged,
           onEnded: onEnded, onCancelled: onCancelled, onVerticalScroll: onVerticalScroll
         )
@@ -31,6 +32,7 @@ extension View {
 }
 private struct ScrollFriendlyGesture: UIViewRepresentable {
   let onWindow: Bool
+  let locksVerticalScroll: Bool
   let shouldBegin: (HorizontalSwipeValue) -> Bool
   let onTouch: () -> Void
   let onChanged: (HorizontalSwipeValue) -> Void
@@ -79,6 +81,7 @@ private struct ScrollFriendlyGesture: UIViewRepresentable {
     private weak var probe: UIView?
     private weak var host: UIView?
     private weak var scrollPan: UIPanGestureRecognizer?
+    private var previousScrollEnabled: Bool?
     private var startLocation: CGPoint = .zero
     private lazy var pan: UIPanGestureRecognizer = {
       let gesture = UIPanGestureRecognizer(target: self, action: #selector(horizontalPan(_:)))
@@ -124,7 +127,15 @@ private struct ScrollFriendlyGesture: UIViewRepresentable {
       }
     }
 
+    private func restoreScrolling() {
+      if let previousScrollEnabled, let scrollView = host as? UIScrollView {
+        scrollView.isScrollEnabled = previousScrollEnabled
+      }
+      previousScrollEnabled = nil
+    }
+
     func detach() {
+      restoreScrolling()
       host?.removeGestureRecognizer(pan)
       scrollPan?.removeTarget(self, action: #selector(verticalPan(_:)))
       host = nil
@@ -190,9 +201,19 @@ private struct ScrollFriendlyGesture: UIViewRepresentable {
 
     @objc private func horizontalPan(_ gesture: UIPanGestureRecognizer) {
       switch gesture.state {
-      case .began, .changed: configuration.onChanged(value(gesture))
-      case .ended: configuration.onEnded(value(gesture))
-      case .cancelled, .failed: configuration.onCancelled()
+      case .began:
+        if configuration.locksVerticalScroll, let scrollView = host as? UIScrollView {
+          previousScrollEnabled = scrollView.isScrollEnabled
+          scrollView.isScrollEnabled = false
+        }
+        configuration.onChanged(value(gesture))
+      case .changed: configuration.onChanged(value(gesture))
+      case .ended:
+        defer { restoreScrolling() }
+        configuration.onEnded(value(gesture))
+      case .cancelled, .failed:
+        defer { restoreScrolling() }
+        configuration.onCancelled()
       default: break
       }
     }

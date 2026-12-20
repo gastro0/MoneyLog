@@ -14,10 +14,10 @@ struct HistoryView: View {
   @Binding var scrollID: String?
   let isActive: Bool
   let openEntry: (EntryDraft) -> Void
-  var reportNoticeHeight: (CGFloat) -> Void = { _ in }
+  var bottomOverlayInset: CGFloat = 0
+  var onDeletion: (String, UUID) -> Void = { _, _ in }
 
   @State private var revealedID: String?
-  @State private var undoID: String?
 
   var body: some View {
     let days = snapshot.ledger.historyDays(in: period, categoryID: filter)
@@ -37,7 +37,7 @@ struct HistoryView: View {
             revealedID = nil
             filter = nil
           }
-          ForEach(snapshot.ledger.categories.values.sorted { $0.name < $1.name }) { category in
+          ForEach(snapshot.ledger.historyCategories.sorted { $0.name < $1.name }) { category in
             Button(category.name) {
               revealedID = nil
               filter = category.id
@@ -64,23 +64,25 @@ struct HistoryView: View {
                   entry: entry, category: snapshot.ledger.categories[entry.categoryID],
                   currency: snapshot.ledger.currency,
                   edgeStart: geometry.size.width - 56,
+                  rowWidth: max(1, geometry.size.width - 32),
                   first: first, last: last,
                   revealedID: $revealedID,
                   edit: { openEntry(EntryDraft(snapshot: snapshot, entry: entry)) },
                   delete: {
-                    if model.perform({
+                    let success = model.perform {
                       try $0.setDeleted(true, id: entry.id, generation: snapshot.generation)
-                    }) {
-                      undoID = entry.id
                     }
+                    if success { onDeletion(entry.id, snapshot.generation) }
+                    return success
                   })
               }
             }
           }
-          .padding(.bottom, period.unit != .all || filter != nil ? 88 : 0)
+          .padding(.bottom, bottomOverlayInset)
           .scrollTargetLayout()
           .frame(maxWidth: .infinity)
           .scrollFriendlySwipe(
+            shouldBegin: { $0.startLocation.x < geometry.size.width - 56 },
             onChanged: { _ in revealedID = nil },
             onVerticalScroll: { revealedID = nil })
           if days.isEmpty {
@@ -109,32 +111,47 @@ struct HistoryView: View {
       if !active { revealedID = nil }
     }
     .onChange(of: snapshot) { _, _ in revealedID = nil }
-    .safeAreaInset(edge: .bottom, spacing: 0) {
-      if let undoID {
-        HStack {
-          Text("Операция удалена")
-          Spacer()
-          Button("Отменить") {
-            revealedID = nil
-            if model.perform({
-              try $0.setDeleted(false, id: undoID, generation: snapshot.generation)
-            }) {
-              self.undoID = nil
-            }
-          }
-        }
-        .padding()
-        .background(.regularMaterial)
-        .background {
-          GeometryReader { geometry in
-            Color.clear
-              .onAppear { reportNoticeHeight(geometry.size.height) }
-              .onChange(of: geometry.size.height) { _, value in reportNoticeHeight(value) }
-              .onDisappear { reportNoticeHeight(0) }
-          }
-        }
+
+  }
+}
+struct DeletionUndoNotice: View {
+  let undo: () -> Void
+
+  private var content: some View {
+    HStack(spacing: 12) {
+      Image(systemName: "checkmark.circle.fill")
+        .font(.title2)
+        .foregroundStyle(AppPalette.accent)
+        .accessibilityHidden(true)
+      Text("Операция удалена")
+        .font(AppTypography.font(.subheadline))
+        .foregroundStyle(.primary)
+        .fixedSize(horizontal: false, vertical: true)
+      Spacer(minLength: 4)
+      Button("Отменить", action: undo)
+        .font(AppTypography.font(.subheadline))
+        .foregroundStyle(AppPalette.accent)
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .frame(minHeight: 44)
+        .accessibilityIdentifier("history.undoDelete")
+    }
+    .padding(.horizontal, 16)
+    .padding(.vertical, 8)
+  }
+
+  var body: some View {
+    Group {
+      if #available(iOS 26, *) {
+        content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+      } else {
+        content.background(
+          .regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
       }
     }
+    .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("history.undoNotice")
   }
 }
 struct HistoryResetButton: View {
@@ -256,115 +273,217 @@ private struct HistoryDayHeader: View {
 }
 private struct HistoryRow: View {
   @Environment(\.tapIntent) private var tapIntent
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   let entry: Entry
   let category: Category?
   let currency: String
   let edgeStart: CGFloat
+  let rowWidth: CGFloat
   let first: Bool
   let last: Bool
   @Binding var revealedID: String?
   let edit: () -> Void
-  let delete: () -> Void
+  let delete: () -> Bool
 
-  @State private var wasOpenAtDragStart = false
+  @State private var swipe = SwipeDeleteState()
+  @State private var feedback = UIImpactFeedbackGenerator(style: .medium)
+
+  // LazyVStack can reuse a removed row during undo. Render restored revisions closed
+  // immediately, before the state synchronization callback is delivered.
+  private var presentation: SwipeDeleteState { swipe.presentation(for: entry.stamp) }
 
   private var kind: EntryKind { category?.kind ?? .expense }
   private var kindColor: Color { HistoryKindColor.forKind(kind) }
+  private var settling: Animation? {
+    reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.88)
+  }
+  private var shape: UnevenRoundedRectangle {
+    UnevenRoundedRectangle(
+      topLeadingRadius: first ? 17 : 0,
+      bottomLeadingRadius: last ? 17 : 0,
+      bottomTrailingRadius: last ? 17 : 0,
+      topTrailingRadius: first ? 17 : 0, style: .continuous)
+  }
 
   var body: some View {
-    HStack(spacing: 8) {
-      Button {
-        guard tapIntent.allowsActivation else { return }
-        if revealedID != nil {
-          revealedID = nil
-        } else {
-          edit()
+    entryButton
+      .offset(x: -CGFloat(presentation.reveal))
+      .frame(width: rowWidth)
+      .background(alignment: .trailing) {
+        if presentation.reveal > 0 {
+          Button(role: .destructive) {
+            guard tapIntent.allowsActivation else { return }
+            commitDeletion()
+          } label: {
+            VStack(spacing: 5) {
+              Image(systemName: "trash.fill")
+                .font(.system(size: 20, weight: .semibold))
+                .scaleEffect(presentation.isArmed ? 1.15 : 1)
+                .animation(
+                  reduceMotion ? nil : .spring(response: 0.2, dampingFraction: 0.75),
+                  value: presentation.isArmed)
+              Text(presentation.isArmed ? "Отпустите" : "Удалить")
+                .font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(.white)
+            .frame(width: 88)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.red)
+            .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .frame(width: CGFloat(presentation.reveal))
+          .clipped()
+          .accessibilityLabel("Удалить")
+          .accessibilityIdentifier("history.delete.\(entry.id)")
+          .allowsHitTesting(!presentation.isDragging && !presentation.isDeleting)
+          .accessibilityHidden(presentation.isDragging || presentation.isDeleting)
         }
-      } label: {
-        HStack(spacing: 12) {
-          RoundedRectangle(cornerRadius: 2)
-            .fill(kindColor)
-            .frame(width: 3, height: 40)
-          Image(systemName: category?.symbol ?? "circle")
-            .foregroundStyle(Color(hex: category?.color ?? "888888"))
-            .frame(width: 34)
-          VStack(alignment: .leading, spacing: 3) {
-            Text(category?.name ?? "Операция")
-              .font(.system(.body, design: .rounded))
-              .foregroundStyle(.primary)
-            if !entry.note.isEmpty {
-              Text(entry.note)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+      }
+      .clipShape(shape)
+      .padding(.horizontal, 16)
+      .scrollFriendlySwipe(
+        locksVerticalScroll: true,
+        shouldBegin: { $0.startLocation.x >= edgeStart && !presentation.isDeleting },
+        onChanged: { value in
+          swipe.synchronize(with: entry.stamp)
+          guard !swipe.isDeleting else { return }
+          tapIntent.rejectSwipe()
+          if !swipe.isDragging {
+            swipe.begin(rowWidth: Double(rowWidth))
+            revealedID = entry.id
+            feedback.prepare()
+          }
+          let wasArmed = swipe.isArmed
+          // No animation here: movement follows the finger exactly, including reversal.
+          swipe.update(translation: Double(value.translation.width))
+          if swipe.isArmed != wasArmed {
+            feedback.impactOccurred(intensity: presentation.isArmed ? 0.9 : 0.4)
+            feedback.prepare()
+          }
+        },
+        onEnded: { value in
+          guard swipe.isDragging, !swipe.isDeleting else { return }
+          tapIntent.rejectSwipe()
+          var next = swipe
+          let outcome = next.finish(translation: Double(value.translation.width))
+          if outcome == .delete {
+            swipe = next
+            commitDeletion()
+          } else {
+            withAnimation(settling) {
+              swipe = next
+              revealedID = outcome == .reveal ? entry.id : nil
             }
           }
-          Spacer(minLength: 4)
-          VStack(alignment: .trailing, spacing: 3) {
-            Text("\(kind == .expense ? "−" : "+")\(Money.text(entry.amount, currency: currency))")
-              .font(.system(.subheadline, design: .rounded))
-              .monospacedDigit()
-              .foregroundStyle(kindColor)
+        },
+        onCancelled: { close() },
+        onVerticalScroll: {
+          tapIntent.rejectSwipe()
+          revealedID = nil
+          close()
+        }
+      )
+      .onChange(of: entry.stamp, initial: true) { _, revision in
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+          swipe.synchronize(with: revision)
+          if revealedID == entry.id { revealedID = nil }
+        }
+      }
+      .onChange(of: revealedID) { _, value in
+        if value != entry.id { close() }
+      }
+      .onChange(of: rowWidth) { _, _ in
+        if revealedID == entry.id { revealedID = nil }
+        close()
+      }
+      .accessibilityAction(named: Text("Удалить")) { commitDeletion() }
+      .transition(.opacity)
+  }
+
+  private var entryButton: some View {
+    Button {
+      guard tapIntent.allowsActivation else { return }
+      swipe.synchronize(with: entry.stamp)
+      guard !swipe.isDeleting else { return }
+      if revealedID != nil {
+        revealedID = nil
+        close()
+      } else {
+        edit()
+      }
+    } label: {
+      HStack(spacing: 12) {
+        RoundedRectangle(cornerRadius: 2)
+          .fill(kindColor)
+          .frame(width: 3, height: 40)
+        Image(systemName: category?.symbol ?? "circle")
+          .foregroundStyle(Color(hex: category?.color ?? "888888"))
+          .frame(width: 34)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(category?.name ?? "Операция")
+            .font(.system(.body, design: .rounded))
+            .foregroundStyle(.primary)
+          if !entry.note.isEmpty {
+            Text(entry.note)
+              .font(.footnote)
+              .foregroundStyle(.secondary)
               .lineLimit(1)
-              .minimumScaleFactor(0.75)
-            Text(kind.singular)
-              .font(.caption)
-              .foregroundStyle(kindColor)
           }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity)
-        .background(
-          Color(uiColor: .secondarySystemGroupedBackground),
-          in: UnevenRoundedRectangle(
-            topLeadingRadius: first ? 17 : 0,
-            bottomLeadingRadius: last ? 17 : 0,
-            bottomTrailingRadius: last ? 17 : 0,
-            topTrailingRadius: first ? 17 : 0,
-            style: .continuous)
-        )
-        .contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .accessibilityIdentifier("history.entry.\(entry.id)")
-      if revealedID == entry.id {
-        Button("Удалить", role: .destructive) {
-          guard tapIntent.allowsActivation else { return }
-          revealedID = nil
-          delete()
+        Spacer(minLength: 4)
+        VStack(alignment: .trailing, spacing: 3) {
+          Text("\(kind == .expense ? "−" : "+")\(Money.text(entry.amount, currency: currency))")
+            .font(.system(.subheadline, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(kindColor)
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+          Text(kind.singular)
+            .font(.caption)
+            .foregroundStyle(kindColor)
         }
-        .frame(minWidth: 68, minHeight: 44)
-        .accessibilityIdentifier("history.delete.\(entry.id)")
       }
+      .padding(12)
+      .frame(maxWidth: .infinity)
+      .background(Color(uiColor: .secondarySystemGroupedBackground))
+      .overlay(alignment: .bottom) {
+        if !last { Divider().padding(.leading, 56).padding(.trailing, 12) }
+      }
+      .contentShape(Rectangle())
     }
-    .padding(.horizontal, 16)
-    .overlay(alignment: .bottom) {
-      if !last {
-        Divider().padding(.leading, 72).padding(.trailing, 28)
-      }
+    .buttonStyle(.plain)
+    .accessibilityIdentifier("history.entry.\(entry.id)")
+  }
+
+  private func close() {
+    guard !swipe.isDeleting else { return }
+    withAnimation(settling) {
+      swipe.cancel()
+      if revealedID == entry.id { revealedID = nil }
     }
-    .scrollFriendlySwipe(
-      shouldBegin: { $0.startLocation.x >= edgeStart },
-      onTouch: { wasOpenAtDragStart = revealedID != nil },
-      onChanged: { _ in
-        revealedID = nil
-        tapIntent.rejectSwipe()
-      },
-      onEnded: { value in
-        tapIntent.rejectSwipe()
-        let opensDelete = !wasOpenAtDragStart && value.translation.width < -30
-        revealedID = opensDelete ? entry.id : nil
-        wasOpenAtDragStart = false
-      },
-      onCancelled: { wasOpenAtDragStart = false },
-      onVerticalScroll: {
-        revealedID = nil
-        tapIntent.rejectSwipe()
+  }
+
+  private func commitDeletion() {
+    swipe.synchronize(with: entry.stamp)
+    guard !swipe.isDeleting else { return }
+    tapIntent.rejectSwipe()
+    withAnimation(
+      reduceMotion ? nil : .easeOut(duration: 0.18), completionCriteria: .logicallyComplete
+    ) {
+      swipe.remove(rowWidth: Double(rowWidth))
+    } completion: {
+      let success = withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { delete() }
+      if success {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+      } else {
+        withAnimation(settling) {
+          swipe.cancel()
+          revealedID = nil
+        }
       }
-    )
-    .accessibilityAction(named: Text("Удалить")) {
-      revealedID = nil
-      delete()
     }
   }
 }
